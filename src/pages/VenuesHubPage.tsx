@@ -89,7 +89,7 @@ export default function VenuesHubPage() {
   const [detail, setDetail] = useState<CatalogueEntry | null>(null);
 
   /* 手机版（2026-12-17 用户反馈：塞太满、要上下翻、标题重复）：
-     单屏不滚动，标题只留一个（汇文明朝体），说明缩成一行，
+     单屏不滚动，标题只留一个（得意黑），说明缩成一行，
      五本册子改紧凑行；其他场馆在剩余空间内小行滚动，
      不丢入口。桌面版下方原样不变。 */
   const [isMobile, setIsMobile] = useState(

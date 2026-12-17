@@ -271,12 +271,24 @@ export default function MobileApp() {
         >
           {ev.title}
         </span>
-        <span className="mt-0.5 block truncate font-mono text-[11px] text-muted">
+        <span className="mt-0.5 line-clamp-2 font-mono text-[11px] leading-[15px] text-muted">
           {[
             dateLabel,
             occ?.time,
+            lang === "zh"
+              ? categoryDisplayLabel(ev.category ?? "Other")
+              : (categoryEnglishLabel(
+                  categories.find((c) => c.label === ev.category) ??
+                    ({ label: ev.category ?? "Other" } as CategoryItem)
+                ) ?? ev.category),
             occ?.film,
             placeOf(ev, occ),
+            occ?.hall,
+            occ?.price
+              ? /^\d/.test(occ.price.trim())
+                ? `¥${occ.price.trim()}`
+                : occ.price
+              : "",
             ...markersOf(ev),
           ]
             .filter(Boolean)
@@ -425,12 +437,22 @@ export default function MobileApp() {
                               : { backgroundColor: pillBg(first) }
                           }
                         >
-                          <span
-                            className={`font-mobile-num text-[14px] leading-none ${
-                              isToday ? "text-[#b3402f]" : "text-ink/60"
-                            }`}
-                          >
-                            {cell.day}
+                          <span className="flex items-baseline justify-between gap-1">
+                            <span
+                              className={`font-mobile-num text-[14px] leading-none ${
+                                isToday ? "text-[#b3402f]" : "text-ink/60"
+                              }`}
+                            >
+                              {cell.day}
+                            </span>
+                            <span className="truncate text-[9px] leading-none tracking-[0.08em] text-ink/45">
+                              {lang === "zh"
+                                ? categoryDisplayLabel(first.category ?? "Other")
+                                : (categoryEnglishLabel(
+                                    categories.find((c) => c.label === first.category) ??
+                                      ({ label: first.category ?? "Other" } as CategoryItem)
+                                  ) ?? first.category)}
+                            </span>
                           </span>
                           <span className="min-w-0">
                             <span
@@ -444,20 +466,21 @@ export default function MobileApp() {
                             </span>
                             {(() => {
                               const occ = occOnDay(first, cell.day);
-                              const meta = [
-                                occ?.time,
-                                placeOf(first, occ) ||
-                                  (lang === "zh"
-                                    ? categoryDisplayLabel(first.category ?? "Other")
-                                    : first.category),
-                              ]
+                              const meta = [occ?.time, placeOf(first, occ)]
                                 .filter(Boolean)
                                 .join(" · ");
-                              return meta ? (
-                                <span className="mt-0.5 block truncate text-[10px] leading-[12px] text-ink/55">
-                                  {meta}
+                              const undecided = first.attendance === "undecided";
+                              if (!meta && !undecided) return null;
+                              return (
+                                <span className="mt-0.5 flex items-baseline gap-1 text-[10px] leading-[12px] text-ink/55">
+                                  {meta && <span className="truncate">{meta}</span>}
+                                  {undecided && (
+                                    <span className="shrink-0 rounded-full border border-[#b3402f]/50 px-1 text-[9px] leading-[13px] text-[#b3402f]">
+                                      {lang === "zh" ? "犹豫中" : "Maybe"}
+                                    </span>
+                                  )}
                                 </span>
-                              ) : null;
+                              );
                             })()}
                           </span>
                         </span>

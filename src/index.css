@@ -948,19 +948,19 @@
 }
 
 /* ── 手机版字体（2026-12-17 用户选定）──
-   中文标题：汇文明朝体（海报感浪漫宋体，子集自托管，
-   @font-face 在 index.html）；数字/英文：Italiana 细长衬线。
-   字体栈顺序让拉丁字符走 Italiana、中文自动落汇文，
-   再不行落系统宋体，加载失败不白屏。
+   中文标题：得意黑 Smiley Sans（现代海报黑体，微斜，
+   子集自托管，@font-face 在 index.html）；数字/英文：
+   Italiana 细长衬线。字体栈顺序让拉丁字符走 Italiana、
+   中文自动落得意黑，再不行落苹方，加载失败不白屏。
    只作用于手机版类名，桌面版字体不动。 */
 .font-mobile-title {
-  font-family: "Italiana", "Huiwen Mincho", "Songti SC", "Noto Serif SC",
-    "STSong", serif;
+  font-family: "Italiana", "Smiley Sans", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   font-weight: 400;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.06em;
 }
 .font-mobile-num {
-  font-family: "Italiana", "Huiwen Mincho", "Songti SC", serif;
+  font-family: "Italiana", "Smiley Sans", "PingFang SC", sans-serif;
   font-weight: 400;
   letter-spacing: 0.04em;
 }
@@ -1050,5 +1050,133 @@
   /* 胶囊里的第二语言小字（FILM / PERFORMANCE 等）手机下省略 */
   .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center) > button > span.font-mono {
     display: none;
+  }
+}
+
+/* ── 手机下场馆册内页（2026-12-17 v6 最终版反馈）──
+   五本册子共用 VenueCollectionPage，只改 ≤767px：
+   标题居中；统计只留一行简短版（长统计与重复的
+   「共 N 条」结果行隐藏）；筛选改横向滑动选择条，
+   每组一行、chips 横向滚动，不再竖着占大块。
+   桌面版（≥768px）原样：短统计默认隐藏。 */
+.venue-stats-short {
+  display: none;
+}
+@media (max-width: 767px) {
+  /* 顶部：返回 + 五本册子标签一行，标签横向滑动 */
+  .venue-topbar {
+    flex-wrap: nowrap;
+    margin-bottom: 8px;
+  }
+  .venue-topbar .venue-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    margin-left: 4px;
+    padding-bottom: 2px;
+  }
+  .venue-topbar .venue-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .venue-topbar .venue-tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  /* 标题居中，统计一行居中，添加按钮收在右上角 */
+  .venue-header {
+    position: relative;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 4px;
+    margin-bottom: 10px;
+    padding: 0 56px;
+  }
+  .venue-title {
+    font-family: "Italiana", "Smiley Sans", "PingFang SC", sans-serif;
+    font-style: normal;
+    font-weight: 400;
+    font-size: 26px;
+    letter-spacing: 0.06em;
+  }
+  .venue-stats-long {
+    display: none;
+  }
+  .venue-stats-short {
+    display: block;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .venue-add-btn {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    margin-left: 0;
+  }
+  /* 筛选：常驻横向滑动条，不再折叠、不再竖排大块 */
+  .compendium-layout {
+    gap: 10px;
+  }
+  .filter-sidebar {
+    display: block;
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding: 10px 12px;
+    border-radius: 14px;
+  }
+  .filter-search {
+    min-height: 36px;
+    font-size: 16px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
+  /* 重复的「共 N 条」结果行与长说明手机下隐藏；
+     清除筛选按钮仍在（非默认筛选时出现） */
+  .filter-result-line,
+  .filter-hint {
+    display: none;
+  }
+  .filter-result-row {
+    margin-top: 0;
+  }
+  .filter-result-row .btn-code {
+    margin-top: 8px;
+  }
+  /* 每组筛选一行：组名固定在左，chips 横向滑动 */
+  .facet-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .facet-group-label {
+    flex: 0 0 auto;
+    width: 46px;
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+  .facet-group-chips {
+    flex: 1 1 auto;
+    min-width: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    margin-top: 0;
+    padding: 2px 0;
+  }
+  .facet-group-chips::-webkit-scrollbar {
+    display: none;
+  }
+  .filter-chip {
+    white-space: nowrap;
+    min-height: 32px;
+  }
+  /* 筛选已常驻，折叠按钮与窄屏结果数不再需要 */
+  .filter-toggle-btn,
+  .results-count-narrow {
+    display: none !important;
   }
 }

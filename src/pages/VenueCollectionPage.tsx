@@ -1068,6 +1068,25 @@ export default function VenueCollectionPage({ kind }: { kind: CollectionKind }) 
     filtered.filter((e) => e.collected).length,
     filtered.filter((e) => e.upcoming).length
   );
+  /* Mobile short stats (v6 final): one brief line —
+     已收集 x/总数 · N 城市 · 打卡 N 次 — replacing the
+     long stats line and the duplicate 共 N 条 result
+     line on phone widths (CSS shows one or the other;
+     desktop keeps both original lines). */
+  const shortStats = [
+    lang === "zh"
+      ? `已收集 ${summary.collected}/${summary.total}`
+      : `${summary.collected}/${summary.total} collected`,
+    ...(summary.upcoming > 0
+      ? [lang === "zh" ? `即将前往 ${summary.upcoming}` : `${summary.upcoming} upcoming`]
+      : []),
+    ...(summary.cities > 0
+      ? [lang === "zh" ? `${summary.cities} 城市` : summary.cities === 1 ? "1 city" : `${summary.cities} cities`]
+      : []),
+    ...(summary.visits > 0
+      ? [lang === "zh" ? `打卡 ${summary.visits} 次` : summary.visits === 1 ? "1 check-in" : `${summary.visits} check-ins`]
+      : []),
+  ].join(" · ");
 
   const onQuery = (v: string) =>
     setFilters((prev) => pruneFilterSelections(entries, { ...prev, query: v }));
@@ -1333,7 +1352,7 @@ export default function VenueCollectionPage({ kind }: { kind: CollectionKind }) 
   return (
     <div className="min-h-screen bg-paper">
       <div className="relative z-10 max-w-[1440px] mx-auto px-4 sm:px-6 py-3 sm:py-4">
-        <div className="flex flex-wrap items-center gap-2 mb-3">
+        <div className="venue-topbar flex flex-wrap items-center gap-2 mb-3">
           <Link to="/venues" className="btn-code">
             {S.venuesBack}
           </Link>
@@ -1352,14 +1371,15 @@ export default function VenueCollectionPage({ kind }: { kind: CollectionKind }) 
         </div>
 
         {/* Compact header: title + one stats line. */}
-        <header className="flex flex-wrap items-end gap-x-4 gap-y-1 mb-4">
-          <h1 className="font-script text-3xl sm:text-4xl leading-none text-ink">
+        <header className="venue-header flex flex-wrap items-end gap-x-4 gap-y-1 mb-4">
+          <h1 className="venue-title font-script text-3xl sm:text-4xl leading-none text-ink">
             {title}
           </h1>
-          <p className="font-mono text-xs text-muted">
+          <p className="venue-stats-long font-mono text-xs text-muted">
             {venueCollectionStats(lang, summary, kind === "cinema" ? "cinema" : "venue")}
           </p>
-          <button type="button" className="btn-code ml-auto" onClick={openAdd}>
+          <p className="venue-stats-short font-mono text-xs text-muted">{shortStats}</p>
+          <button type="button" className="btn-code venue-add-btn ml-auto" onClick={openAdd}>
             {kind === "cinema" ? S.addCinema : S.addVenue}
           </button>
         </header>
@@ -1376,8 +1396,8 @@ export default function VenueCollectionPage({ kind }: { kind: CollectionKind }) 
               value={filters.query}
               onChange={(e) => onQuery(e.target.value)}
             />
-            <div className="flex items-center gap-2 mt-3">
-              <p className="font-mono text-xs text-muted">{resultLine}</p>
+            <div className="filter-result-row flex items-center gap-2 mt-3">
+              <p className="filter-result-line font-mono text-xs text-muted">{resultLine}</p>
               {!isDefaultView && (
                 <button type="button" className="btn-code ml-auto" onClick={clearFilters}>
                   {S.clearFilters}
@@ -1433,7 +1453,7 @@ export default function VenueCollectionPage({ kind }: { kind: CollectionKind }) 
                 onToggle={onToggleFacet("scale")}
               />
             )}
-            <p className="font-mono text-[10px] leading-relaxed text-muted mt-5">
+            <p className="filter-hint font-mono text-[10px] leading-relaxed text-muted mt-5">
               {hint}
             </p>
           </aside>
