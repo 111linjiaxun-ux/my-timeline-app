@@ -313,13 +313,47 @@ export default function MobileApp() {
         >
           <Menu size={22} strokeWidth={1.8} />
         </button>
-        <h1 className="font-mobile-title min-w-0 flex-1 truncate text-[26px] leading-tight text-ink">
-          {page === "month"
-            ? lang === "zh"
-              ? "我的时间线"
-              : "My Timeline"
-            : PAGE_TITLES[page][lang]}
-        </h1>
+        {/* 中间：小标题一行 + 月份切换一行，两行总高约一个菜单按钮 */}
+        <div className="flex min-w-0 flex-1 flex-col items-center justify-center">
+          <h1 className="font-mobile-title max-w-full truncate text-center text-[13px] leading-tight text-ink">
+            {page === "month"
+              ? lang === "zh"
+                ? "我的时间线"
+                : "My Timeline"
+              : PAGE_TITLES[page][lang]}
+          </h1>
+          {page === "month" && (
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                aria-label={lang === "zh" ? "上个月" : "Previous month"}
+                onClick={() => shiftMonth(-1)}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink active:bg-[#f4f4f6]"
+              >
+                <ChevronLeft size={15} strokeWidth={2.4} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewYear(today.getFullYear());
+                  setViewMonth(today.getMonth() + 1);
+                  setSheetDay(null);
+                }}
+                className="font-mobile-num text-[21px] leading-none text-ink"
+              >
+                {viewYear}.{pad2(viewMonth)}.
+              </button>
+              <button
+                type="button"
+                aria-label={lang === "zh" ? "下个月" : "Next month"}
+                onClick={() => shiftMonth(1)}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-ink active:bg-[#f4f4f6]"
+              >
+                <ChevronRight size={15} strokeWidth={2.4} />
+              </button>
+            </div>
+          )}
+        </div>
         <button
           type="button"
           aria-label={lang === "zh" ? "新活动" : "New activity"}
@@ -337,37 +371,6 @@ export default function MobileApp() {
       >
         {page === "month" && (
           <section className="flex min-h-0 flex-1 flex-col bg-white px-1">
-            {/* 月份导航：◀ 2026.12. ▶，点月份回本月 */}
-            <div className="flex shrink-0 items-center gap-1 pt-2">
-              <button
-                type="button"
-                aria-label={lang === "zh" ? "上个月" : "Previous month"}
-                onClick={() => shiftMonth(-1)}
-                className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-ink active:bg-[#f4f4f6]"
-              >
-                <ChevronLeft size={20} strokeWidth={2.4} />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setViewYear(today.getFullYear());
-                  setViewMonth(today.getMonth() + 1);
-                  setSheetDay(null);
-                }}
-                className="font-mobile-num text-[34px] leading-none text-ink"
-              >
-                {viewYear}.{pad2(viewMonth)}.
-              </button>
-              <button
-                type="button"
-                aria-label={lang === "zh" ? "下个月" : "Next month"}
-                onClick={() => shiftMonth(1)}
-                className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-ink active:bg-[#f4f4f6]"
-              >
-                <ChevronRight size={20} strokeWidth={2.4} />
-              </button>
-            </div>
-
             <div className="grid shrink-0 grid-cols-7 pt-3">
               {weekdayLabels.map((d) => (
                 <div key={d} className="pb-1 text-center text-[12px] text-[#a7a7b3]">
