@@ -1182,3 +1182,130 @@
     display: none !important;
   }
 }
+
+/* ── 手机下编辑表单比例（2026-12-17 v8 截图反馈）──
+   19 / 12月 / 2026 隔太远、整行拉散、比例难看，
+   下面各行也一样。只改 ≤767px：日期行改 grid 按
+   内容比例紧凑相邻（日窄、月中、年中、时间占余下，
+   × 靠右不悬空），地点三框等宽，票价整行，开关
+   chips 等宽，行高/间距统一收紧。桌面零变化。 */
+@media (max-width: 767px) {
+  /* 整体节奏：分区间距收紧，不再大片空白 */
+  .tag-form .form-section {
+    padding: 12px 0 2px;
+    margin-top: 12px;
+  }
+  .tag-form input,
+  .tag-form select,
+  .tag-form textarea {
+    min-height: 42px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  /* 只读规格行：标签列收窄，值紧跟，不再隔老远 */
+  .tag-form .spec-row {
+    gap: 12px;
+    padding: 6px 0;
+  }
+  .tag-form .field-label {
+    width: 52px;
+  }
+  .tag-form .field-value {
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  /* 日期行：日 / 月 / 年 / 时间 / × 一排 grid，
+     宽度按内容比例，间距统一 8px，整行不拉散 */
+  .tag-form .occ-date-row {
+    display: grid;
+    grid-template-columns: 56px 88px 84px minmax(0, 1fr) 28px;
+    gap: 8px;
+    align-items: center;
+  }
+  .tag-form .occ-date-row > input,
+  .tag-form .occ-date-row > select {
+    width: 100%;
+    min-width: 0;
+    text-align: center;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .tag-form .occ-date-row > button {
+    width: 28px;
+    height: 42px;
+    padding: 0;
+    text-align: center;
+    font-size: 18px;
+    line-height: 1;
+  }
+  /* 展期结束行：标签 + 日 + 月 + 提示 */
+  .tag-form .occ-end-row {
+    grid-template-columns: auto 56px 88px minmax(0, 1fr);
+  }
+  /* 城市 / 搜索影院 / 电影厅：三框等宽 */
+  .tag-form .occ-place-row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    align-items: center;
+  }
+  .tag-form .occ-place-row > input,
+  .tag-form .occ-place-row .venue-search,
+  .tag-form .occ-place-row .venue-search input {
+    width: 100%;
+    min-width: 0;
+  }
+  /* 导演等整行输入 */
+  .tag-form .occ-full-row > input {
+    flex: 1 1 auto;
+    width: 100%;
+  }
+  /* 票价：标签 + 输入占满整行，占位文字不截断 */
+  .tag-form .occ-price-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 10px;
+    align-items: center;
+  }
+  .tag-form .occ-price-row > input {
+    width: 100%;
+  }
+  /* 首映礼 / 观影团等开关 chips：等宽两列；
+     展开的 Cast / 组织输入框整行在下 */
+  .tag-form .occ-toggle-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: center;
+  }
+  .tag-form .occ-toggle-row > button {
+    width: 100%;
+    min-height: 42px;
+    text-align: center;
+    font-size: 14px;
+  }
+  .tag-form .occ-toggle-row > input,
+  .tag-form .occ-toggle-row > span {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+  /* 其余编辑行（多次/每年/影展场次等）：间距统一，
+     下拉框按内容宽不再被拉散 */
+  .tag-form .flex.items-center.gap-1\.5 {
+    gap: 8px;
+    justify-content: flex-start;
+  }
+  .tag-form select {
+    flex: 0 0 auto;
+    width: auto;
+  }
+  /* 分区保存/取消与底部保存行：收紧上边距，
+     不再重复占大空 */
+  .tag-form .form-section .mt-3.flex.items-center.justify-end {
+    margin-top: 8px;
+  }
+  .tag-form .tag-rule {
+    margin-top: 14px;
+    padding-top: 12px;
+  }
+}

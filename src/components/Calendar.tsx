@@ -3918,7 +3918,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                       <div className="py-2">
                     {/* 点日历某天进来时，这行已经预填了点的那天，
                         照样能改 — 没有“藏起 Date”这种特例了。 */}
-                    <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-date-row">
                       <input
                         type="number"
                         min={1}
@@ -3968,7 +3968,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         电影节年份日期同一套 endDay /
                         endMonth 模型）。 */}
                     {form.category === "Exhibition" && (
-                      <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-date-row occ-end-row">
                         <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].endDateLabel}</span>
                         <input
                           type="number"
@@ -4002,7 +4002,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         也不用再去“具体信息”里填城市。影迷活动
                         也是一行：地点不一定是电影院，影厅可选。 */}
                     {form.category === "Film" && (
-                      <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                      <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-place-row">
                         <input
                           value={form.occurrences[0]?.city ?? ""}
                           onChange={(e) => updateOccurrence(0, { city: e.target.value || undefined })}
@@ -4033,7 +4033,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     {/* 导演（院线 / 影迷）：标题行联网搜索选中
                         电影后自动填入，也可直接输入。 */}
                     {form.category === "Film" && (
-                      <div className="flex items-center gap-1.5 mt-2">
+                      <div className="flex items-center gap-1.5 mt-2 occ-full-row">
                         <input
                           value={form.occurrences[0]?.director ?? ""}
                           onChange={(e) => updateOccurrence(0, { director: e.target.value || undefined })}
@@ -4044,7 +4044,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     )}
                     {/* 票价：一次活动的票价，跟在日期那一行下面。
                         格子只留短短一截，不占满整行。 */}
-                    <div className="flex items-center gap-1.5 mt-2">
+                    <div className="flex items-center gap-1.5 mt-2 occ-price-row">
                       <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].priceLabel}</span>
                       <input
                         value={form.occurrences[0]?.price ?? ""}
@@ -4077,7 +4077,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         （一场观影团也可以是首映）：打开才露出
                         观影团组织那一行。 */}
                     {form.category === "Film" && form.subType === "theatrical" && (
-                      <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                      <div className="flex items-center gap-1.5 flex-wrap mt-2 occ-toggle-row">
                         <button
                           type="button"
                           onClick={() =>
@@ -4122,7 +4122,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         再点一下就取消；选了才露出 Cast 那一行，
                         都不选就是一场普通的影迷活动，什么都不存。 */}
                     {form.category === "Film" && form.subType === "fan" && (
-                      <div className="flex items-center gap-1.5 flex-wrap mt-2">
+                      <div className="flex items-center gap-1.5 flex-wrap mt-2 occ-toggle-row">
                         <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].eventFormLabel}</span>
                         <button
                           type="button"
