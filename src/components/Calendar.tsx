@@ -544,7 +544,17 @@ const Chevron = ({ up }: { up: boolean }) => (
   </svg>
 );
 
-export default function Calendar({ newEventRef }: { newEventRef?: MutableRefObject<(() => void) | null> }) {
+/** Form openers the mobile shell (MobileApp) calls: it renders this
+ *  component hidden purely to host the existing edit form, and
+ *  drives it through these — no second form implementation. */
+export interface CalendarFormApi {
+  newToday: () => void;
+  newAnnual: () => void;
+  newPending: () => void;
+  newOnDate: (year: number, month: number, day: number) => void;
+}
+
+export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: MutableRefObject<(() => void) | null>; formApiRef?: MutableRefObject<CalendarFormApi | null> }) {
   const lang = useLang();
   const [currentDate, setCurrentDate] = useState(new Date());
   const [activeTab, setActiveTab] = useState<FolderTabId>("month");
@@ -1256,6 +1266,20 @@ export default function Calendar({ newEventRef }: { newEventRef?: MutableRefObje
   // The header button (Home.tsx) calls the handler registered here.
   useEffect(() => {
     if (newEventRef) newEventRef.current = openNewForActiveTab;
+    if (formApiRef) {
+      formApiRef.current = {
+        newToday: openNewToday,
+        newAnnual: openNewAnnual,
+        newPending: openNewPending,
+        newOnDate: (y: number, m: number, d: number) => {
+          setEditing({ id: "", title: "", kind: "once", occurrences: [{ day: d, month: m, year: y }], attendance: "going" });
+          setForm({ ...emptyForm(), kind: "once", occurrences: [{ day: d, month: m, year: y }], attendance: "going" });
+          setNewOcc(emptyDraft(m, y, String(d)));
+          setSaveError("");
+          setTagInput("");
+        },
+      };
+    }
   });
 
   /** 页顶 "+ 新活动" 在待定时调用：先建个空的 — 类型还没选，

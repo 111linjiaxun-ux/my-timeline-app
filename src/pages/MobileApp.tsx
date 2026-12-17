@@ -1,0 +1,626 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { Menu, Plus, X, ChevronLeft, ChevronRight } from "lucide-react";
+import Calendar, { type CalendarFormApi } from "../components/Calendar";
+import Reminders from "../components/Reminders";
+import Notes from "../components/Notes";
+import {
+  type CalendarEvent,
+  type Occurrence,
+  attendanceSuffixLang,
+  datedOccurrences,
+  isOccurrenceHeld,
+  isPending,
+  occurrenceMatchesEvent,
+} from "../types/event";
+import {
+  type CategoryItem,
+  categoryBg,
+  categoryDisplayLabel,
+  loadCategoryList,
+  orderedCategories,
+} from "../lib/categories";
+import { useLang } from "../lib/i18n";
+
+/* ─────────────────────────────────────────────────────────────
+   MobileApp — 手机版 App 外壳 v1（<768px，App.tsx 按宽度选择）。
+
+   一屏一个内容，页面本身不滚动（100dvh + overflow hidden）：
+   顶部栏（菜单 / 标题或月份切换 / 新建）+ 侧边栏抽屉切换
+   月历 / 全部活动 / 全年 / 待定 / 场馆册 / 提醒与笔记。
+   列表页只在列表区域内部滚动。
+
+   数据与桌面版同一份 localStorage "events"：这里只读展示，
+   绝不写 events。编辑 / 新建复用现有表单——把 Calendar 组件
+   隐藏挂载（高度 0、溢出裁剪）只承载它的编辑弹窗，通过
+   formApiRef 打开新建、通过 "app:open-event" 打开已有活动
+   （和 Reminders 关联活动同一条通道）。表单保存后 Calendar
+   写回 localStorage，这里轮询发现变化就刷新列表。
+
+   桌面版 Home / Calendar 布局完全不动。
+   ───────────────────────────────────────────────────────────── */
+
+type MobilePage = "month" | "all" | "year" | "pending" | "reminders";
+
+const PAGE_TITLES: Record<MobilePage, { zh: string; en: string }> = {
+  month: { zh: "月历", en: "Calendar" },
+  all: { zh: "全部活动", en: "All activities" },
+  year: { zh: "全年", en: "Annual" },
+  pending: { zh: "待定", en: "Pending" },
+  reminders: { zh: "提醒与笔记", en: "Reminders & notes" },
+};
+
+function readEvents(): CalendarEvent[] {
+  try {
+    const raw = localStorage.getItem("events");
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as CalendarEvent[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+const pad2 = (n: number) => String(n).padStart(2, "0");
+const dateKey = (o: Occurrence) =>
+  o.year != null && o.month != null && o.day != null
+    ? o.year * 10000 + o.month * 100 + o.day
+    : Number.MAX_SAFE_INTEGER;
+
+export default function MobileApp() {
+  const lang = useLang();
+  const navigate = useNavigate();
+  const [page, setPage] = useState<MobilePage>("month");
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [events, setEvents] = useState<CalendarEvent[]>(() => readEvents());
+  const [categories, setCategories] = useState<CategoryItem[]>(() => loadCategoryList());
+  const formApiRef = useRef<CalendarFormApi | null>(null);
+
+  const today = new Date();
+  const [viewYear, setViewYear] = useState(today.getFullYear());
+  const [viewMonth, setViewMonth] = useState(today.getMonth() + 1); // 1-12
+  const [sheetDay, setSheetDay] = useState<number | null>(null);
+  const [filterCat, setFilterCat] = useState<string | null>(null);
+
+  /* 表单在隐藏的 Calendar 里保存后写回 localStorage；同标签页
+     不触发 storage 事件，所以轮询原始字符串，变了就刷新。
+     分类同理（表单里可能新建分类）。 */
+  useEffect(() => {
+    let lastEvents = localStorage.getItem("events");
+    let lastCats = localStorage.getItem("categories");
+    const timer = window.setInterval(() => {
+      if (document.hidden) return;
+      const ev = localStorage.getItem("events");
+      if (ev !== lastEvents) {
+        lastEvents = ev;
+        setEvents(readEvents());
+      }
+      const cats = localStorage.getItem("categories");
+      if (cats !== lastCats) {
+        lastCats = cats;
+        setCategories(loadCategoryList());
+      }
+    }, 700);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const openEdit = (ev: CalendarEvent) => {
+    setSheetDay(null);
+    window.dispatchEvent(new CustomEvent<string>("app:open-event", { detail: ev.id }));
+  };
+
+  const openNew = () => {
+    const api = formApiRef.current;
+    if (!api) return;
+    if (page === "year") api.newAnnual();
+    else if (page === "pending") api.newPending();
+    else api.newToday();
+  };
+
+  const shiftMonth = (delta: number) => {
+    const d = new Date(viewYear, viewMonth - 1 + delta, 1);
+    setViewYear(d.getFullYear());
+    setViewMonth(d.getMonth() + 1);
+    setSheetDay(null);
+  };
+
+  /* ── 月历格子：42 格（6 行），与桌面版同一显示规则 ── */
+  const cells = useMemo(() => {
+    const firstDow = new Date(viewYear, viewMonth - 1, 1).getDay();
+    const daysInMonth = new Date(viewYear, viewMonth, 0).getDate();
+    const prevDays = new Date(viewYear, viewMonth - 1, 0).getDate();
+    const out: { day: number; offset: -1 | 0 | 1 }[] = [];
+    for (let i = firstDow - 1; i >= 0; i--) out.push({ day: prevDays - i, offset: -1 });
+    for (let d = 1; d <= daysInMonth; d++) out.push({ day: d, offset: 0 });
+    let next = 1;
+    while (out.length < 42) out.push({ day: next++, offset: 1 });
+    return out;
+  }, [viewYear, viewMonth]);
+
+  const eventsOnDay = (day: number) =>
+    events.filter((e) =>
+      (e.occurrences ?? []).some(
+        (o) => isOccurrenceHeld(e, o) && occurrenceMatchesEvent(e, o, viewYear, viewMonth, day)
+      )
+    );
+
+  const occOnDay = (ev: CalendarEvent, day: number) =>
+    (ev.occurrences ?? []).find(
+      (o) => isOccurrenceHeld(ev, o) && occurrenceMatchesEvent(ev, o, viewYear, viewMonth, day)
+    );
+
+  const sortedDayEvents = (day: number) =>
+    [...eventsOnDay(day)].sort((a, b) => {
+      const ta = occOnDay(a, day)?.time ?? "";
+      const tb = occOnDay(b, day)?.time ?? "";
+      if (ta && tb) return ta.localeCompare(tb) || a.title.localeCompare(b.title);
+      if (ta) return -1;
+      if (tb) return 1;
+      return a.title.localeCompare(b.title);
+    });
+
+  /* ── 全部活动：每场一行，按日期排序 ── */
+  const allRows = useMemo(() => {
+    const rows: { ev: CalendarEvent; occ: Occurrence }[] = [];
+    for (const ev of events) {
+      if (filterCat && ev.category !== filterCat) continue;
+      for (const occ of datedOccurrences(ev)) {
+        if (isOccurrenceHeld(ev, occ)) rows.push({ ev, occ });
+      }
+    }
+    rows.sort(
+      (a, b) =>
+        dateKey(a.occ) - dateKey(b.occ) ||
+        (a.occ.time ?? "").localeCompare(b.occ.time ?? "") ||
+        a.ev.title.localeCompare(b.ev.title)
+    );
+    return rows;
+  }, [events, filterCat]);
+
+  const pendingEvents = useMemo(() => events.filter((e) => isPending(e)), [events]);
+
+  /* ── 全年：年度活动按举办月份分组（无月份的放最后） ── */
+  const annualGroups = useMemo(() => {
+    const yearly = events.filter((e) => e.kind === "yearly");
+    const groups: { month: number | null; items: CalendarEvent[] }[] = [];
+    for (let m = 1; m <= 12; m++) {
+      const items = yearly.filter((e) => (e.recurrence ?? []).includes(m));
+      if (items.length) groups.push({ month: m, items });
+    }
+    const unscheduled = yearly.filter((e) => !(e.recurrence ?? []).length);
+    if (unscheduled.length) groups.push({ month: null, items: unscheduled });
+    return groups;
+  }, [events]);
+
+  const pillBg = (ev: CalendarEvent) =>
+    ev.status === "cancelled" ? "#dedee1" : categoryBg(ev.category, categories) ?? "#eef3f6";
+
+  const placeOf = (ev: CalendarEvent, occ?: Occurrence) =>
+    [
+      occ?.city ?? ev.city,
+      ev.category === "Film" ? occ?.cinema : occ?.venue ?? ev.venue,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+  const markersOf = (ev: CalendarEvent) =>
+    [
+      ev.status === "cancelled" ? (lang === "zh" ? "已取消" : "Cancelled") : "",
+      ev.status === "rescheduled" ? (lang === "zh" ? "改期" : "Rescheduled") : "",
+      ev.kind === "yearly" ? (lang === "zh" ? "每年" : "Annual") : "",
+      attendanceSuffixLang(ev, lang).replace(/^[·\s]+/, ""),
+    ].filter(Boolean);
+
+  const weekdayLabels =
+    lang === "zh"
+      ? ["日", "一", "二", "三", "四", "五", "六"]
+      : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+
+  const drawerItems: { id: MobilePage | "venues"; zh: string; en: string }[] = [
+    { id: "month", zh: "月历", en: "Calendar" },
+    { id: "all", zh: "全部活动", en: "All activities" },
+    { id: "year", zh: "全年", en: "Annual" },
+    { id: "pending", zh: "待定", en: "Pending" },
+    { id: "venues", zh: "场馆册", en: "Venues" },
+    { id: "reminders", zh: "提醒与笔记", en: "Reminders & notes" },
+  ];
+
+  const eventRow = (ev: CalendarEvent, occ: Occurrence | undefined, dateLabel: string) => (
+    <button
+      key={`${ev.id}-${dateLabel}-${occ?.time ?? ""}-${occ?.film ?? ""}`}
+      type="button"
+      onClick={() => openEdit(ev)}
+      className="flex w-full items-start gap-3 rounded-xl bg-white px-3.5 py-3 text-left shadow-soft active:bg-[#f7f7f8]"
+    >
+      <span
+        aria-hidden
+        className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border border-ink/10"
+        style={{ backgroundColor: pillBg(ev) }}
+      />
+      <span className="min-w-0 flex-1">
+        <span
+          className={`block truncate text-[15px] leading-snug text-ink ${
+            ev.status === "cancelled" ? "text-[#616168] line-through" : ""
+          }`}
+        >
+          {ev.title}
+        </span>
+        <span className="mt-0.5 block truncate font-mono text-[11px] text-muted">
+          {[
+            dateLabel,
+            occ?.time,
+            occ?.film,
+            placeOf(ev, occ),
+            ...markersOf(ev),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </span>
+      <span aria-hidden className="shrink-0 text-muted">›</span>
+    </button>
+  );
+
+  return (
+    <div
+      className="flex flex-col overflow-hidden bg-paper text-ink"
+      style={{ height: "100dvh" }}
+    >
+      {/* 隐藏挂载现有 Calendar：只承载它的编辑表单弹窗。
+          高度 0 + 溢出裁剪藏起桌面版日历本体；弹窗是 fixed
+          定位，不受裁剪影响。不要给它加 pointer-events-none，
+          否则弹窗也点不了。 */}
+      <div aria-hidden className="h-0 overflow-hidden">
+        <Calendar formApiRef={formApiRef} />
+      </div>
+
+      {/* ── 顶部栏 ── */}
+      <header
+        className="relative z-20 flex shrink-0 items-center gap-1 bg-paper px-2 pb-1"
+        style={{ paddingTop: "max(env(safe-area-inset-top), 8px)" }}
+      >
+        <button
+          type="button"
+          aria-label={lang === "zh" ? "菜单" : "Menu"}
+          onClick={() => setDrawerOpen(true)}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink active:bg-white"
+        >
+          <Menu size={22} strokeWidth={1.8} />
+        </button>
+
+        {page === "month" ? (
+          <div className="flex min-w-0 flex-1 items-center justify-center gap-0.5">
+            <button
+              type="button"
+              aria-label={lang === "zh" ? "上个月" : "Previous month"}
+              onClick={() => shiftMonth(-1)}
+              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-muted active:bg-white"
+            >
+              <ChevronLeft size={20} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewYear(today.getFullYear());
+                setViewMonth(today.getMonth() + 1);
+                setSheetDay(null);
+              }}
+              className="min-w-0 truncate px-1 font-script text-[22px] italic leading-none text-ink"
+            >
+              {lang === "zh"
+                ? `${viewYear}年${viewMonth}月`
+                : `${new Date(viewYear, viewMonth - 1).toLocaleString("en", { month: "long" })} ${viewYear}`}
+            </button>
+            <button
+              type="button"
+              aria-label={lang === "zh" ? "下个月" : "Next month"}
+              onClick={() => shiftMonth(1)}
+              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-muted active:bg-white"
+            >
+              <ChevronRight size={20} />
+            </button>
+          </div>
+        ) : (
+          <h1 className="min-w-0 flex-1 truncate text-center font-script text-[22px] italic leading-none text-ink">
+            {PAGE_TITLES[page][lang]}
+          </h1>
+        )}
+
+        <button
+          type="button"
+          aria-label={lang === "zh" ? "新活动" : "New activity"}
+          onClick={openNew}
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#b3402f] text-white shadow-soft active:opacity-85"
+        >
+          <Plus size={22} strokeWidth={2} />
+        </button>
+      </header>
+
+      {/* ── 页面区：一页一个内容，本身不滚动 ── */}
+      <main
+        className="relative z-10 flex min-h-0 flex-1 flex-col px-3"
+        style={{ paddingBottom: "max(env(safe-area-inset-bottom), 10px)" }}
+      >
+        {page === "month" && (
+          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-white shadow-soft">
+            <div className="grid shrink-0 grid-cols-7 border-b border-ink/5">
+              {weekdayLabels.map((d) => (
+                <div
+                  key={d}
+                  className="py-1.5 text-center font-mono text-[10px] uppercase tracking-[0.15em] text-muted"
+                >
+                  {d}
+                </div>
+              ))}
+            </div>
+            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
+              {cells.map((cell, i) => {
+                const other = cell.offset !== 0;
+                const dayEvents = other ? [] : eventsOnDay(cell.day);
+                const isToday =
+                  !other &&
+                  cell.day === today.getDate() &&
+                  viewMonth === today.getMonth() + 1 &&
+                  viewYear === today.getFullYear();
+                return (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => {
+                      if (other) shiftMonth(cell.offset);
+                      else setSheetDay(cell.day);
+                    }}
+                    className={`flex min-h-0 flex-col items-stretch gap-[3px] overflow-hidden border-b border-r border-ink/5 bg-[#f4f8fa] p-1 text-left [&:nth-child(7n)]:border-r-0 ${
+                      sheetDay === cell.day && !other ? "bg-[#e9f0f4]" : ""
+                    }`}
+                  >
+                    <span
+                      className={`flex h-5 w-5 shrink-0 items-center justify-center self-start rounded-full text-[12px] leading-none ${
+                        isToday
+                          ? "bg-[#b3402f] font-semibold text-white"
+                          : other
+                            ? "text-muted/40"
+                            : "text-ink"
+                      }`}
+                    >
+                      {cell.day}
+                    </span>
+                    {dayEvents.slice(0, 3).map((ev) => (
+                      <span
+                        key={ev.id}
+                        className={`block shrink-0 truncate rounded px-1 py-[2px] text-[10px] leading-[13px] text-ink ${
+                          ev.status === "cancelled" ? "text-[#616168] line-through" : ""
+                        } ${ev.kind === "note" ? "border border-dashed border-ink/25 bg-white/50" : ""}`}
+                        style={
+                          ev.kind === "note" ? undefined : { backgroundColor: pillBg(ev) }
+                        }
+                      >
+                        {occOnDay(ev, cell.day)?.time ? `${occOnDay(ev, cell.day)?.time} ` : ""}
+                        {ev.title}
+                      </span>
+                    ))}
+                    {dayEvents.length > 3 && (
+                      <span className="shrink-0 px-1 font-mono text-[9px] leading-[12px] text-muted">
+                        +{dayEvents.length - 3}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {page === "all" && (
+          <section className="flex min-h-0 flex-1 flex-col">
+            <div className="-mx-3 flex shrink-0 gap-1.5 overflow-x-auto px-3 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                onClick={() => setFilterCat(null)}
+                className={`shrink-0 rounded-full px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider ${
+                  filterCat === null ? "bg-ink text-white" : "bg-white text-muted shadow-soft"
+                }`}
+              >
+                {lang === "zh" ? "全部" : "All"}
+              </button>
+              {orderedCategories(categories).map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setFilterCat(filterCat === cat.label ? null : cat.label)}
+                  className={`shrink-0 rounded-full px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider ${
+                    filterCat === cat.label ? "bg-ink text-white" : "text-ink shadow-soft"
+                  }`}
+                  style={
+                    filterCat === cat.label ? undefined : { backgroundColor: cat.bg ?? "#fff" }
+                  }
+                >
+                  {lang === "zh" ? categoryDisplayLabel(cat.label) : cat.label}
+                </button>
+              ))}
+            </div>
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-1">
+              {allRows.length === 0 ? (
+                <p className="pt-10 text-center font-mono text-xs text-muted">
+                  {lang === "zh" ? "暂无活动" : "No activities yet"}
+                </p>
+              ) : (
+                allRows.map(({ ev, occ }) =>
+                  eventRow(
+                    ev,
+                    occ,
+                    `${occ.year}.${pad2(occ.month ?? 0)}.${pad2(occ.day ?? 0)}`
+                  )
+                )
+              )}
+            </div>
+          </section>
+        )}
+
+        {page === "year" && (
+          <section className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-1">
+            {annualGroups.length === 0 ? (
+              <p className="pt-10 text-center font-mono text-xs text-muted">
+                {lang === "zh" ? "暂无年度活动" : "No annual activities yet"}
+              </p>
+            ) : (
+              annualGroups.map((group) => (
+                <div key={group.month ?? "none"}>
+                  <h2 className="mb-2 px-1 font-script text-lg italic text-ink">
+                    {group.month
+                      ? lang === "zh"
+                        ? `${group.month}月`
+                        : new Date(2000, group.month - 1).toLocaleString("en", { month: "long" })
+                      : lang === "zh"
+                        ? "未填时间段"
+                        : "Unscheduled"}
+                  </h2>
+                  <div className="space-y-2">
+                    {group.items.map((ev) => {
+                      const next = datedOccurrences(ev).find((o) => isOccurrenceHeld(ev, o));
+                      return eventRow(
+                        ev,
+                        next,
+                        next
+                          ? `${next.year}.${pad2(next.month ?? 0)}.${pad2(next.day ?? 0)}`
+                          : (ev.recurrence ?? [])
+                              .map((m) => (lang === "zh" ? `每年${m}月` : `Every ${m}`))
+                              .join(" · ")
+                      );
+                    })}
+                  </div>
+                </div>
+              ))
+            )}
+          </section>
+        )}
+
+        {page === "pending" && (
+          <section className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-1">
+            {pendingEvents.length === 0 ? (
+              <p className="pt-10 text-center font-mono text-xs text-muted">
+                {lang === "zh" ? "暂无待定活动" : "Nothing pending"}
+              </p>
+            ) : (
+              pendingEvents.map((ev) =>
+                eventRow(ev, undefined, ev.roughTime || (lang === "zh" ? "日期待定" : "Date TBC"))
+              )
+            )}
+          </section>
+        )}
+
+        {page === "reminders" && (
+          <section className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-1">
+            <Reminders lang={lang} />
+            <Notes lang={lang} />
+          </section>
+        )}
+      </main>
+
+      {/* ── 当天活动 bottom sheet ── */}
+      {sheetDay !== null && page === "month" && (
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-black/30"
+            onClick={() => setSheetDay(null)}
+            aria-hidden
+          />
+          <div
+            className="fixed inset-x-0 bottom-0 z-30 max-h-[62dvh] overflow-y-auto rounded-t-3xl bg-paper px-4 pt-3 shadow-card"
+            style={{ paddingBottom: "max(env(safe-area-inset-bottom), 16px)" }}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-script text-xl italic text-ink">
+                {lang === "zh"
+                  ? `${viewMonth}月${sheetDay}日`
+                  : `${new Date(viewYear, viewMonth - 1, sheetDay).toLocaleString("en", { month: "long" })} ${sheetDay}`}
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const d = sheetDay;
+                    setSheetDay(null);
+                    formApiRef.current?.newOnDate(viewYear, viewMonth, d);
+                  }}
+                  className="rounded-full bg-[#b3402f] px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider text-white active:opacity-85"
+                >
+                  {lang === "zh" ? "+ 新活动" : "+ New"}
+                </button>
+                <button
+                  type="button"
+                  aria-label={lang === "zh" ? "关闭" : "Close"}
+                  onClick={() => setSheetDay(null)}
+                  className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-muted shadow-soft"
+                >
+                  <X size={17} />
+                </button>
+              </div>
+            </div>
+            <div className="space-y-2">
+              {sortedDayEvents(sheetDay).length === 0 ? (
+                <p className="py-6 text-center font-mono text-xs text-muted">
+                  {lang === "zh" ? "这一天暂无活动" : "Nothing on this day"}
+                </p>
+              ) : (
+                sortedDayEvents(sheetDay).map((ev) =>
+                  eventRow(ev, occOnDay(ev, sheetDay), "")
+                )
+              )}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── 侧边栏抽屉 ── */}
+      {drawerOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-black/30"
+            onClick={() => setDrawerOpen(false)}
+            aria-hidden
+          />
+          <nav
+            className="fixed inset-y-0 left-0 z-30 flex w-[72vw] max-w-[300px] flex-col bg-white px-5 shadow-card"
+            style={{
+              paddingTop: "max(env(safe-area-inset-top), 20px)",
+              paddingBottom: "max(env(safe-area-inset-bottom), 20px)",
+            }}
+          >
+            <p className="font-mono text-[11px] uppercase tracking-[0.25em] text-muted">
+              {lang === "zh" ? "我的时间线" : "My Timeline"}
+            </p>
+            <div className="mt-6 space-y-1">
+              {drawerItems.map((item) => {
+                const active = item.id === page;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setDrawerOpen(false);
+                      setSheetDay(null);
+                      if (item.id === "venues") navigate("/venues");
+                      else setPage(item.id);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 text-left ${
+                      active ? "bg-[#f4f8fa]" : "active:bg-[#f7f7f8]"
+                    }`}
+                  >
+                    <span className="font-script text-[19px] italic text-ink">
+                      {item[lang]}
+                    </span>
+                    {item.id === "pending" && pendingEvents.length > 0 && (
+                      <span className="rounded-full bg-[#e6cfd5] px-2 py-0.5 font-mono text-[11px] text-ink">
+                        {pendingEvents.length}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+        </>
+      )}
+    </div>
+  );
+}
