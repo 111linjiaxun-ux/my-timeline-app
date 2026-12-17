@@ -4032,8 +4032,9 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     )}
                     {/* 导演（院线 / 影迷）：标题行联网搜索选中
                         电影后自动填入，也可直接输入。 */}
+                    <div className="occ-director-price-row">
                     {form.category === "Film" && (
-                      <div className="flex items-center gap-1.5 mt-2 occ-full-row">
+                      <div className="flex items-center gap-1.5 mt-2 occ-full-row occ-director-cell">
                         <input
                           value={form.occurrences[0]?.director ?? ""}
                           onChange={(e) => updateOccurrence(0, { director: e.target.value || undefined })}
@@ -4044,7 +4045,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     )}
                     {/* 票价：一次活动的票价，跟在日期那一行下面。
                         格子只留短短一截，不占满整行。 */}
-                    <div className="flex items-center gap-1.5 mt-2 occ-price-row">
+                    <div className="flex items-center gap-1.5 mt-2 occ-price-row occ-price-cell">
                       <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].priceLabel}</span>
                       <input
                         value={form.occurrences[0]?.price ?? ""}
@@ -4052,6 +4053,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         placeholder={STRINGS[lang].pricePh}
                         className="w-44 shrink-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
                       />
+                    </div>
                     </div>
                     {/* 还没定日期（传闻）：只知道大概月份时填这里，
                         不用硬填具体日期。只选了年月、没填日时，
@@ -4170,7 +4172,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         日、回归日、新歌发布，本来就不是一场演出。 */}
                     {form.kind === "note" && (
                       <div className="py-2">
-                    <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-date-row occ-note-date-row">
                       <input
                         type="number"
                         min={1}

@@ -1217,10 +1217,15 @@
   /* 日期行：日 / 月 / 年 / 时间 / × 一排 grid，
      宽度按内容比例，间距统一 8px，整行不拉散 */
   .tag-form .occ-date-row {
-    display: grid;
-    grid-template-columns: 56px 88px 84px minmax(0, 1fr) 28px;
-    gap: 8px;
+    display: grid !important;
+    flex-wrap: nowrap !important;
+    grid-template-columns: 48px 76px 72px minmax(64px, 1fr) 24px;
+    gap: 6px;
     align-items: center;
+  }
+  /* 普通事件无 ×：四列占满整行 */
+  .tag-form .occ-note-date-row {
+    grid-template-columns: 48px 76px 72px minmax(64px, 1fr);
   }
   .tag-form .occ-date-row > input,
   .tag-form .occ-date-row > select {
@@ -1244,7 +1249,8 @@
   }
   /* 城市 / 搜索影院 / 电影厅：三框等宽 */
   .tag-form .occ-place-row {
-    display: grid;
+    display: grid !important;
+    flex-wrap: nowrap !important;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
     align-items: center;
@@ -1255,25 +1261,41 @@
     width: 100%;
     min-width: 0;
   }
-  /* 导演等整行输入 */
-  .tag-form .occ-full-row > input {
+  /* 导演 + 票价同一行各半；无导演时票价只占半行 */
+  .tag-form .occ-director-price-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    align-items: center;
+    margin-top: 8px;
+  }
+  .tag-form .occ-director-cell,
+  .tag-form .occ-price-cell {
+    margin-top: 0;
+    min-width: 0;
+  }
+  .tag-form .occ-director-cell > input {
     flex: 1 1 auto;
     width: 100%;
+    min-width: 0;
   }
-  /* 票价：标签 + 输入占满整行，占位文字不截断 */
   .tag-form .occ-price-row {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
-    gap: 10px;
+    gap: 6px;
     align-items: center;
   }
   .tag-form .occ-price-row > input {
     width: 100%;
+    min-width: 0;
+    padding-left: 8px;
+    padding-right: 8px;
   }
   /* 首映礼 / 观影团等开关 chips：等宽两列；
      展开的 Cast / 组织输入框整行在下 */
   .tag-form .occ-toggle-row {
-    display: grid;
+    display: grid !important;
+    flex-wrap: nowrap !important;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     align-items: center;
