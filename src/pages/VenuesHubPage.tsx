@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { loadCheckins } from "../lib/checkins";
 import { loadCinemaTags } from "../lib/cinemaTags";
@@ -87,6 +87,117 @@ export default function VenuesHubPage() {
     navigate("/");
   };
   const [detail, setDetail] = useState<CatalogueEntry | null>(null);
+
+  /* 手机版（2026-12-17 用户反馈：塞太满、要上下翻、标题重复）：
+     单屏不滚动，标题只留一个（汇文明朝体），说明缩成一行，
+     五本册子改紧凑行；其他场馆在剩余空间内小行滚动，
+     不丢入口。桌面版下方原样不变。 */
+  const [isMobile, setIsMobile] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 767px)").matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const onChange = () => setIsMobile(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  if (isMobile) {
+    return (
+      <div
+        className="mobile-app flex flex-col bg-paper px-4"
+        style={{
+          height: "100dvh",
+          paddingTop: "max(env(safe-area-inset-top), 12px)",
+          paddingBottom: "max(env(safe-area-inset-bottom), 12px)",
+        }}
+      >
+        <div className="flex shrink-0 items-center gap-2">
+          <Link to="/" className="btn-code shrink-0">
+            {S.back}
+          </Link>
+          <h1 className="font-mobile-title min-w-0 flex-1 truncate text-[28px] leading-tight text-ink">
+            {S.achievementsTitle}
+          </h1>
+        </div>
+        <p className="mt-1 shrink-0 truncate text-[12px] text-muted">
+          {lang === "zh"
+            ? "参加活动后，场馆自动收集到对应册中"
+            : "Venues are collected after you attend"}
+        </p>
+
+        <div className="mt-4 shrink-0 overflow-hidden rounded-2xl bg-white">
+          {COLLECTION_KINDS.map((kind, i) => (
+            <Link
+              key={kind}
+              to={COLLECTION_META[kind].path}
+              className={`flex items-center gap-3 px-4 py-3.5 active:bg-[#f7f7f8] ${
+                i > 0 ? "border-t border-ink/5" : ""
+              }`}
+            >
+              <span className="min-w-0 flex-1">
+                <span className="block font-mono text-[9px] uppercase tracking-[0.25em] text-muted">
+                  {COLLECTION_LABEL[kind].mono}
+                </span>
+                <span className="font-mobile-title block truncate text-[20px] leading-snug text-ink">
+                  {lang === "zh" ? COLLECTION_LABEL[kind].zh : COLLECTION_LABEL[kind].en}
+                </span>
+                <span className="block truncate text-[12px] text-muted">
+                  {hubStats(lang, summaries[kind])}
+                </span>
+              </span>
+              <span className="shrink-0 text-[18px] text-ink/40" aria-hidden>
+                ›
+              </span>
+            </Link>
+          ))}
+        </div>
+
+        <section className="mt-4 flex min-h-0 flex-1 flex-col">
+          <h2 className="font-mobile-title shrink-0 text-[18px] text-ink">
+            {S.otherVenuesTitle}
+            {collections.other.length > 0 && (
+              <span className="font-mobile-num ml-2 text-[16px] text-muted">
+                {collections.other.length}
+              </span>
+            )}
+          </h2>
+          {collections.other.length === 0 ? (
+            <p className="mt-1 shrink-0 text-[12px] text-muted">
+              {lang === "zh" ? "暂无其他场馆" : "No other venues yet"}
+            </p>
+          ) : (
+            <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
+              <div className="grid grid-cols-2 gap-2 pb-1">
+                {collections.other.map((e) => (
+                  <EntryCard
+                    key={e.id}
+                    entry={e}
+                    lang={lang}
+                    tagFor={tagFor}
+                    bgFor={bgFor}
+                    onOpen={openEntry}
+                    onOpenDetail={setDetail}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {detail && (
+          <VenueDetailPanel
+            entry={detail}
+            lang={lang}
+            tagFor={tagFor}
+            bgFor={bgFor}
+            onOpenEvent={openEntry}
+            onClose={() => setDetail(null)}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-paper">

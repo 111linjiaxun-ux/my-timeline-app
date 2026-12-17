@@ -354,7 +354,7 @@ export default function MobileApp() {
                   setViewMonth(today.getMonth() + 1);
                   setSheetDay(null);
                 }}
-                className="text-[28px] font-bold leading-none tracking-tight text-ink"
+                className="font-mobile-num text-[34px] leading-none text-ink"
               >
                 {viewYear}.{pad2(viewMonth)}.
               </button>
@@ -423,7 +423,7 @@ export default function MobileApp() {
                           }
                         >
                           <span
-                            className={`text-[11px] font-semibold leading-none ${
+                            className={`font-mobile-num text-[14px] leading-none ${
                               isToday ? "text-[#b3402f]" : "text-ink/60"
                             }`}
                           >
@@ -472,14 +472,14 @@ export default function MobileApp() {
                       >
                         {isToday ? (
                           <>
-                            <span className="text-[11px] font-semibold leading-none text-[#b3402f]">
+                            <span className="font-mobile-num text-[15px] leading-none text-[#b3402f]">
                               {cell.day}
                             </span>
                             <Plus size={22} strokeWidth={1.8} className="mt-1 text-ink" />
                           </>
                         ) : (
                           <span
-                            className={`text-[15px] leading-none ${
+                            className={`font-mobile-num text-[19px] leading-none ${
                               other ? "text-[#d4d4dc]" : "text-[#a7a7b3]"
                             }`}
                           >
@@ -714,7 +714,7 @@ export default function MobileApp() {
               paddingBottom: "max(env(safe-area-inset-bottom), 20px)",
             }}
           >
-            <p className="font-mono text-[11px] uppercase tracking-[0.25em] text-muted">
+            <p className="font-mobile-title text-[22px] leading-tight text-ink">
               {lang === "zh" ? "我的时间线" : "My Timeline"}
             </p>
             <div className="mt-6 space-y-1">

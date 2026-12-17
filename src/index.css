@@ -947,13 +947,21 @@
   }
 }
 
-/* ── 手机版字体（2026-12-17 用户反馈：中文太方正）──
-   中文标题用 iOS 自带 Songti SC 柔和衬线，不外链大字体；
-   英文/数字走 Playfair 与现有数字字体，月份数字不变。
-   只作用于 .mobile-app（MobileApp 根节点），桌面版不动。 */
+/* ── 手机版字体（2026-12-17 用户选定）──
+   中文标题：汇文明朝体（海报感浪漫宋体，子集自托管，
+   @font-face 在 index.html）；数字/英文：Italiana 细长衬线。
+   字体栈顺序让拉丁字符走 Italiana、中文自动落汇文，
+   再不行落系统宋体，加载失败不白屏。
+   只作用于手机版类名，桌面版字体不动。 */
 .font-mobile-title {
-  font-family: "Playfair Display", "Songti SC", "Noto Serif SC", "STSong", serif;
-  font-weight: 600;
+  font-family: "Italiana", "Huiwen Mincho", "Songti SC", "Noto Serif SC",
+    "STSong", serif;
+  font-weight: 400;
+  letter-spacing: 0.1em;
+}
+.font-mobile-num {
+  font-family: "Italiana", "Huiwen Mincho", "Songti SC", serif;
+  font-weight: 400;
   letter-spacing: 0.04em;
 }
 .mobile-app {
