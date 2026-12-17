@@ -947,20 +947,21 @@
   }
 }
 
-/* ── 手机版字体（2026-12-17 用户选定）──
-   中文标题：得意黑 Smiley Sans（现代海报黑体，微斜，
-   子集自托管，@font-face 在 index.html）；数字/英文：
-   Italiana 细长衬线。字体栈顺序让拉丁字符走 Italiana、
-   中文自动落得意黑，再不行落苹方，加载失败不白屏。
-   只作用于手机版类名，桌面版字体不动。 */
+/* ── 手机版字体（2026-12-17 用户在真实预览中选定 F）──
+   中文标题：思源宋体 Noto Serif SC 600（Google Fonts 加载，
+   见 index.html）；数字/英文：Italiana 细长衬线。字体栈
+   顺序让拉丁字符走 Italiana、中文自动落思源宋体，再不行
+   落系统宋体 Songti SC，加载失败不白屏。字距 0.08em
+   与预览一致。只作用于手机版类名，桌面版字体不动。 */
 .font-mobile-title {
-  font-family: "Italiana", "Smiley Sans", "PingFang SC",
-    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-weight: 400;
-  letter-spacing: 0.06em;
+  font-family: "Italiana", "Noto Serif SC", "Songti SC", "STSong",
+    serif;
+  font-weight: 600;
+  letter-spacing: 0.08em;
 }
 .font-mobile-num {
-  font-family: "Italiana", "Smiley Sans", "PingFang SC", sans-serif;
+  font-family: "Italiana", "Noto Serif SC", "Songti SC", "STSong",
+    serif;
   font-weight: 400;
   letter-spacing: 0.04em;
 }
@@ -1094,11 +1095,12 @@
     padding: 0 56px;
   }
   .venue-title {
-    font-family: "Italiana", "Smiley Sans", "PingFang SC", sans-serif;
+    font-family: "Italiana", "Noto Serif SC", "Songti SC", "STSong",
+      serif;
     font-style: normal;
-    font-weight: 400;
+    font-weight: 600;
     font-size: 26px;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.08em;
   }
   .venue-stats-long {
     display: none;

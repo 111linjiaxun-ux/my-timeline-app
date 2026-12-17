@@ -81,6 +81,7 @@ export default function MobileApp() {
   const [viewMonth, setViewMonth] = useState(today.getMonth() + 1); // 1-12
   const [sheetDay, setSheetDay] = useState<number | null>(null);
   const [filterCat, setFilterCat] = useState<string | null>(null);
+  const [onlyNotAttended, setOnlyNotAttended] = useState(false);
 
   /* 表单在隐藏的 Calendar 里保存后写回 localStorage；同标签页
      不触发 storage 事件，所以轮询原始字符串，变了就刷新。
@@ -159,13 +160,22 @@ export default function MobileApp() {
       return a.title.localeCompare(b.title);
     });
 
+  /* 已参加判断（按场次）：年度活动看 attendedYears 是否含该场年份，
+     其他活动看 attended 开关。与桌面版同一字段语义。 */
+  const isAttendedOcc = (ev: CalendarEvent, occ: Occurrence | undefined) =>
+    ev.kind === "yearly"
+      ? occ?.year != null && (ev.attendedYears ?? []).includes(occ.year)
+      : ev.attended === true;
+
   /* ── 全部活动：每场一行，按日期排序 ── */
   const allRows = useMemo(() => {
     const rows: { ev: CalendarEvent; occ: Occurrence }[] = [];
     for (const ev of events) {
       if (filterCat && ev.category !== filterCat) continue;
       for (const occ of datedOccurrences(ev)) {
-        if (isOccurrenceHeld(ev, occ)) rows.push({ ev, occ });
+        if (!isOccurrenceHeld(ev, occ)) continue;
+        if (onlyNotAttended && isAttendedOcc(ev, occ)) continue;
+        rows.push({ ev, occ });
       }
     }
     rows.sort(
@@ -175,7 +185,7 @@ export default function MobileApp() {
         a.ev.title.localeCompare(b.ev.title)
     );
     return rows;
-  }, [events, filterCat]);
+  }, [events, filterCat, onlyNotAttended]);
 
   const pendingEvents = useMemo(() => events.filter((e) => isPending(e)), [events]);
 
@@ -251,27 +261,48 @@ export default function MobileApp() {
     { id: "reminders", zh: "提醒与笔记", en: "Reminders & notes" },
   ];
 
-  const eventRow = (ev: CalendarEvent, occ: Occurrence | undefined, dateLabel: string) => (
+  const eventRow = (
+    ev: CalendarEvent,
+    occ: Occurrence | undefined,
+    dateLabel: string,
+    grayAttended = false
+  ) => {
+    /* 全部活动页：已参加的行变灰（不加删线，与已取消区分），仍可点开编辑 */
+    const attendedGray =
+      grayAttended && ev.status !== "cancelled" && isAttendedOcc(ev, occ);
+    return (
     <button
       key={`${ev.id}-${dateLabel}-${occ?.time ?? ""}-${occ?.film ?? ""}`}
       type="button"
       onClick={() => openEdit(ev)}
-      className="flex w-full items-start gap-3 rounded-xl bg-white px-3.5 py-3 text-left shadow-soft active:bg-[#f7f7f8]"
+      className={`flex w-full items-start gap-3 rounded-xl px-3.5 py-3 text-left shadow-soft active:bg-[#f7f7f8] ${
+        attendedGray ? "bg-[#fafafa]" : "bg-white"
+      }`}
     >
       <span
         aria-hidden
-        className="mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border border-ink/10"
+        className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border border-ink/10 ${
+          attendedGray ? "opacity-40" : ""
+        }`}
         style={{ backgroundColor: pillBg(ev) }}
       />
       <span className="min-w-0 flex-1">
         <span
-          className={`block truncate text-[15px] leading-snug text-ink ${
-            ev.status === "cancelled" ? "text-[#616168] line-through" : ""
+          className={`block truncate text-[15px] leading-snug ${
+            ev.status === "cancelled"
+              ? "text-[#616168] line-through"
+              : attendedGray
+                ? "text-[#9a9aa0]"
+                : "text-ink"
           }`}
         >
           {ev.title}
         </span>
-        <span className="mt-0.5 line-clamp-2 font-mono text-[11px] leading-[15px] text-muted">
+        <span
+          className={`mt-0.5 line-clamp-2 font-mono text-[11px] leading-[15px] ${
+            attendedGray ? "text-[#b8b8bd]" : "text-muted"
+          }`}
+        >
           {[
             dateLabel,
             occ?.time,
@@ -295,9 +326,10 @@ export default function MobileApp() {
             .join(" · ")}
         </span>
       </span>
-      <span aria-hidden className="shrink-0 text-muted">›</span>
+      <span aria-hidden className={`shrink-0 ${attendedGray ? "text-[#c4c4c9]" : "text-muted"}`}>›</span>
     </button>
-  );
+    );
+  };
 
   return (
     <div
@@ -572,6 +604,16 @@ export default function MobileApp() {
               >
                 {lang === "zh" ? "全部" : "All"}
               </button>
+              <button
+                type="button"
+                aria-pressed={onlyNotAttended}
+                onClick={() => setOnlyNotAttended((v) => !v)}
+                className={`shrink-0 rounded-full px-3.5 py-2 font-mono text-[11px] uppercase tracking-wider ${
+                  onlyNotAttended ? "bg-ink text-white" : "bg-white text-muted shadow-soft"
+                }`}
+              >
+                {lang === "zh" ? "只显示未参加" : "Not attended only"}
+              </button>
               {orderedCategories(categories).map((cat) => (
                 <button
                   key={cat.id}
@@ -598,7 +640,8 @@ export default function MobileApp() {
                   eventRow(
                     ev,
                     occ,
-                    `${occ.year}.${pad2(occ.month ?? 0)}.${pad2(occ.day ?? 0)}`
+                    `${occ.year}.${pad2(occ.month ?? 0)}.${pad2(occ.day ?? 0)}`,
+                    true
                   )
                 )
               )}
