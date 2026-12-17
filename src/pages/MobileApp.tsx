@@ -17,13 +17,14 @@ import {
   type CategoryItem,
   categoryBg,
   categoryDisplayLabel,
+  categoryEnglishLabel,
   loadCategoryList,
   orderedCategories,
 } from "../lib/categories";
-import { useLang } from "../lib/i18n";
+import { setLang, useLang } from "../lib/i18n";
 
 /* ─────────────────────────────────────────────────────────────
-   MobileApp — 手机版 App 外壳 v1（<768px，App.tsx 按宽度选择）。
+   MobileApp — 手机版 App 外壳 v2（月历页借参考图排版：白底、大字月份、色块格子、底部统计；侧边栏保留）（<768px，App.tsx 按宽度选择）。
 
    一屏一个内容，页面本身不滚动（100dvh + overflow hidden）：
    顶部栏（菜单 / 标题或月份切换 / 新建）+ 侧边栏抽屉切换
@@ -213,7 +214,33 @@ export default function MobileApp() {
   const weekdayLabels =
     lang === "zh"
       ? ["日", "一", "二", "三", "四", "五", "六"]
-      : ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+      : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+  /* ── 月历底部统计：本月场次 / 有活动的天数 / 分类占比 ── */
+  const monthStats = useMemo(() => {
+    const days = new Set<number>();
+    const byCat = new Map<string, number>();
+    let total = 0;
+    for (const ev of events) {
+      for (const occ of ev.occurrences ?? []) {
+        if (!isOccurrenceHeld(ev, occ)) continue;
+        if (occ.year === viewYear && occ.month === viewMonth && occ.day != null) {
+          total++;
+          days.add(occ.day);
+          const cat = ev.category ?? "Other";
+          byCat.set(cat, (byCat.get(cat) ?? 0) + 1);
+        }
+      }
+    }
+    const segments = [...byCat.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([cat, n]) => ({
+        cat,
+        n,
+        bg: categoryBg(cat, categories) ?? "#eef3f6",
+      }));
+    return { total, dayCount: days.size, segments };
+  }, [events, categories, viewYear, viewMonth]);
 
   const drawerItems: { id: MobilePage | "venues"; zh: string; en: string }[] = [
     { id: "month", zh: "月历", en: "Calendar" },
@@ -262,7 +289,7 @@ export default function MobileApp() {
 
   return (
     <div
-      className="flex flex-col overflow-hidden bg-paper text-ink"
+      className={`flex flex-col overflow-hidden text-ink ${page === "month" ? "bg-white" : "bg-paper"}`}
       style={{ height: "100dvh" }}
     >
       {/* 隐藏挂载现有 Calendar：只承载它的编辑表单弹窗。
@@ -273,63 +300,31 @@ export default function MobileApp() {
         <Calendar formApiRef={formApiRef} />
       </div>
 
-      {/* ── 顶部栏 ── */}
+      {/* ── 顶部栏：菜单 + 大标题 + 新建（月历页月份导航在内容区） ── */}
       <header
-        className="relative z-20 flex shrink-0 items-center gap-1 bg-paper px-2 pb-1"
+        className={`relative z-20 flex shrink-0 items-center gap-1 px-2 pb-1 ${page === "month" ? "bg-white" : "bg-paper"}`}
         style={{ paddingTop: "max(env(safe-area-inset-top), 8px)" }}
       >
         <button
           type="button"
           aria-label={lang === "zh" ? "菜单" : "Menu"}
           onClick={() => setDrawerOpen(true)}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink active:bg-white"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-ink active:bg-[#f4f4f6]"
         >
           <Menu size={22} strokeWidth={1.8} />
         </button>
-
-        {page === "month" ? (
-          <div className="flex min-w-0 flex-1 items-center justify-center gap-0.5">
-            <button
-              type="button"
-              aria-label={lang === "zh" ? "上个月" : "Previous month"}
-              onClick={() => shiftMonth(-1)}
-              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-muted active:bg-white"
-            >
-              <ChevronLeft size={20} />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setViewYear(today.getFullYear());
-                setViewMonth(today.getMonth() + 1);
-                setSheetDay(null);
-              }}
-              className="min-w-0 truncate px-1 font-script text-[22px] italic leading-none text-ink"
-            >
-              {lang === "zh"
-                ? `${viewYear}年${viewMonth}月`
-                : `${new Date(viewYear, viewMonth - 1).toLocaleString("en", { month: "long" })} ${viewYear}`}
-            </button>
-            <button
-              type="button"
-              aria-label={lang === "zh" ? "下个月" : "Next month"}
-              onClick={() => shiftMonth(1)}
-              className="flex h-11 w-9 shrink-0 items-center justify-center rounded-full text-muted active:bg-white"
-            >
-              <ChevronRight size={20} />
-            </button>
-          </div>
-        ) : (
-          <h1 className="min-w-0 flex-1 truncate text-center font-script text-[22px] italic leading-none text-ink">
-            {PAGE_TITLES[page][lang]}
-          </h1>
-        )}
-
+        <h1 className="min-w-0 flex-1 truncate text-[26px] font-bold leading-none tracking-tight text-ink">
+          {page === "month"
+            ? lang === "zh"
+              ? "我的时间线"
+              : "My Timeline"
+            : PAGE_TITLES[page][lang]}
+        </h1>
         <button
           type="button"
           aria-label={lang === "zh" ? "新活动" : "New activity"}
           onClick={openNew}
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#b3402f] text-white shadow-soft active:opacity-85"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink text-white active:opacity-85"
         >
           <Plus size={22} strokeWidth={2} />
         </button>
@@ -341,71 +336,181 @@ export default function MobileApp() {
         style={{ paddingBottom: "max(env(safe-area-inset-bottom), 10px)" }}
       >
         {page === "month" && (
-          <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl bg-white shadow-soft">
-            <div className="grid shrink-0 grid-cols-7 border-b border-ink/5">
+          <section className="flex min-h-0 flex-1 flex-col bg-white px-1">
+            {/* 月份导航：◀ 2026.12. ▶，点月份回本月 */}
+            <div className="flex shrink-0 items-center gap-1 pt-2">
+              <button
+                type="button"
+                aria-label={lang === "zh" ? "上个月" : "Previous month"}
+                onClick={() => shiftMonth(-1)}
+                className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-ink active:bg-[#f4f4f6]"
+              >
+                <ChevronLeft size={20} strokeWidth={2.4} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewYear(today.getFullYear());
+                  setViewMonth(today.getMonth() + 1);
+                  setSheetDay(null);
+                }}
+                className="text-[28px] font-bold leading-none tracking-tight text-ink"
+              >
+                {viewYear}.{pad2(viewMonth)}.
+              </button>
+              <button
+                type="button"
+                aria-label={lang === "zh" ? "下个月" : "Next month"}
+                onClick={() => shiftMonth(1)}
+                className="flex h-10 w-8 shrink-0 items-center justify-center rounded-full text-ink active:bg-[#f4f4f6]"
+              >
+                <ChevronRight size={20} strokeWidth={2.4} />
+              </button>
+            </div>
+
+            <div className="grid shrink-0 grid-cols-7 pt-3">
               {weekdayLabels.map((d) => (
-                <div
-                  key={d}
-                  className="py-1.5 text-center font-mono text-[10px] uppercase tracking-[0.15em] text-muted"
-                >
+                <div key={d} className="pb-1 text-center text-[12px] text-[#a7a7b3]">
                   {d}
                 </div>
               ))}
             </div>
-            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6">
+
+            {/* 月格：无活动只有淡灰日期；有活动整格分类色块 */}
+            <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 gap-1.5">
               {cells.map((cell, i) => {
                 const other = cell.offset !== 0;
-                const dayEvents = other ? [] : eventsOnDay(cell.day);
+                const dayEvents = other ? [] : sortedDayEvents(cell.day);
                 const isToday =
                   !other &&
                   cell.day === today.getDate() &&
                   viewMonth === today.getMonth() + 1 &&
                   viewYear === today.getFullYear();
+                const first = dayEvents[0];
                 return (
                   <button
                     key={i}
                     type="button"
                     onClick={() => {
                       if (other) shiftMonth(cell.offset);
+                      else if (isToday && dayEvents.length === 0)
+                        formApiRef.current?.newOnDate(viewYear, viewMonth, cell.day);
                       else setSheetDay(cell.day);
                     }}
-                    className={`flex min-h-0 flex-col items-stretch gap-[3px] overflow-hidden border-b border-r border-ink/5 bg-[#f4f8fa] p-1 text-left [&:nth-child(7n)]:border-r-0 ${
-                      sheetDay === cell.day && !other ? "bg-[#e9f0f4]" : ""
-                    }`}
+                    className="relative min-h-0 overflow-visible text-left"
                   >
-                    <span
-                      className={`flex h-5 w-5 shrink-0 items-center justify-center self-start rounded-full text-[12px] leading-none ${
-                        isToday
-                          ? "bg-[#b3402f] font-semibold text-white"
-                          : other
-                            ? "text-muted/40"
-                            : "text-ink"
-                      }`}
-                    >
-                      {cell.day}
-                    </span>
-                    {dayEvents.slice(0, 3).map((ev) => (
+                    {first ? (
+                      <>
+                        {dayEvents.length > 1 && (
+                          <span
+                            aria-hidden
+                            className="absolute inset-0 translate-x-[3px] translate-y-[-3px] rounded-[10px] border border-ink/10"
+                            style={{ backgroundColor: pillBg(dayEvents[1]) }}
+                          />
+                        )}
+                        <span
+                          className={`absolute inset-0 flex flex-col justify-between overflow-hidden rounded-[10px] p-1.5 ${
+                            first.kind === "note"
+                              ? "border border-dashed border-ink/30 bg-white"
+                              : ""
+                          } ${isToday ? "ring-2 ring-ink ring-inset" : ""} ${
+                            sheetDay === cell.day ? "ring-2 ring-[#b3402f] ring-inset" : ""
+                          }`}
+                          style={
+                            first.kind === "note"
+                              ? undefined
+                              : { backgroundColor: pillBg(first) }
+                          }
+                        >
+                          <span
+                            className={`text-[11px] font-semibold leading-none ${
+                              isToday ? "text-[#b3402f]" : "text-ink/60"
+                            }`}
+                          >
+                            {cell.day}
+                          </span>
+                          <span
+                            className={`line-clamp-2 text-[11px] font-medium leading-[14px] text-ink ${
+                              first.status === "cancelled"
+                                ? "text-[#616168] line-through"
+                                : ""
+                            }`}
+                          >
+                            {first.title}
+                          </span>
+                        </span>
+                        {dayEvents.length > 1 && (
+                          <span className="absolute -right-1 -top-1 z-10 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ink px-1 text-[10px] font-semibold leading-none text-white">
+                            {dayEvents.length}
+                          </span>
+                        )}
+                      </>
+                    ) : (
                       <span
-                        key={ev.id}
-                        className={`block shrink-0 truncate rounded px-1 py-[2px] text-[10px] leading-[13px] text-ink ${
-                          ev.status === "cancelled" ? "text-[#616168] line-through" : ""
-                        } ${ev.kind === "note" ? "border border-dashed border-ink/25 bg-white/50" : ""}`}
-                        style={
-                          ev.kind === "note" ? undefined : { backgroundColor: pillBg(ev) }
-                        }
+                        className={`flex h-full w-full flex-col items-center justify-center rounded-[10px] ${
+                          isToday ? "border-2 border-ink" : ""
+                        }`}
                       >
-                        {occOnDay(ev, cell.day)?.time ? `${occOnDay(ev, cell.day)?.time} ` : ""}
-                        {ev.title}
-                      </span>
-                    ))}
-                    {dayEvents.length > 3 && (
-                      <span className="shrink-0 px-1 font-mono text-[9px] leading-[12px] text-muted">
-                        +{dayEvents.length - 3}
+                        {isToday ? (
+                          <>
+                            <span className="text-[11px] font-semibold leading-none text-[#b3402f]">
+                              {cell.day}
+                            </span>
+                            <Plus size={22} strokeWidth={1.8} className="mt-1 text-ink" />
+                          </>
+                        ) : (
+                          <span
+                            className={`text-[15px] leading-none ${
+                              other ? "text-[#d4d4dc]" : "text-[#a7a7b3]"
+                            }`}
+                          >
+                            {cell.day}
+                          </span>
+                        )}
                       </span>
                     )}
                   </button>
                 );
               })}
+            </div>
+
+            {/* 底部统计：本月 X 个活动 · Y 天 + 分类占比条 */}
+            <div className="shrink-0 border-t border-ink/10 pb-1 pt-3">
+              <p className="text-[20px] font-bold leading-tight tracking-tight text-ink">
+                {lang === "zh"
+                  ? `本月 ${monthStats.total} 个活动 · ${monthStats.dayCount} 天`
+                  : `${monthStats.total} activities · ${monthStats.dayCount} days`}
+              </p>
+              {monthStats.total > 0 && (
+                <>
+                  <div className="mt-2.5 flex h-[7px] overflow-hidden rounded-full bg-[#f0f0f3]">
+                    {monthStats.segments.map((seg) => (
+                      <span
+                        key={seg.cat}
+                        style={{
+                          width: `${(seg.n / monthStats.total) * 100}%`,
+                          backgroundColor: seg.bg,
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <p className="mt-1.5 truncate text-[11px] text-[#a7a7b3]">
+                    {monthStats.segments
+                      .map(
+                        (seg) =>
+                          `${
+                            lang === "zh"
+                              ? categoryDisplayLabel(seg.cat)
+                              : categoryEnglishLabel(
+                                  categories.find((c) => c.label === seg.cat) ??
+                                    ({ label: seg.cat } as CategoryItem)
+                                ) ?? seg.cat
+                          } ${seg.n}`
+                      )
+                      .join(" · ")}
+                  </p>
+                </>
+              )}
             </div>
           </section>
         )}
@@ -434,7 +539,7 @@ export default function MobileApp() {
                     filterCat === cat.label ? undefined : { backgroundColor: cat.bg ?? "#fff" }
                   }
                 >
-                  {lang === "zh" ? categoryDisplayLabel(cat.label) : cat.label}
+                  {lang === "zh" ? categoryDisplayLabel(cat.label) : categoryEnglishLabel(cat) ?? cat.label}
                 </button>
               ))}
             </div>
@@ -483,7 +588,11 @@ export default function MobileApp() {
                         next
                           ? `${next.year}.${pad2(next.month ?? 0)}.${pad2(next.day ?? 0)}`
                           : (ev.recurrence ?? [])
-                              .map((m) => (lang === "zh" ? `每年${m}月` : `Every ${m}`))
+                              .map((m) =>
+                                lang === "zh"
+                                  ? `每年${m}月`
+                                  : `Every ${new Date(2000, m - 1).toLocaleString("en", { month: "long" })}`
+                              )
                               .join(" · ")
                       );
                     })}
@@ -617,6 +726,31 @@ export default function MobileApp() {
                   </button>
                 );
               })}
+            </div>
+            <div className="mt-auto flex items-center gap-1.5 border-t border-ink/10 pt-4">
+              <span className="mr-1 font-mono text-[11px] uppercase tracking-[0.2em] text-muted">
+                {lang === "zh" ? "语言" : "Language"}
+              </span>
+              {(
+                [
+                  { id: "zh", label: "中文" },
+                  { id: "en", label: "EN" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setLang(opt.id)}
+                  aria-pressed={lang === opt.id}
+                  className={`rounded-full px-3.5 py-2 font-mono text-[12px] tracking-wider ${
+                    lang === opt.id
+                      ? "bg-ink text-white"
+                      : "bg-[#f4f4f6] text-muted active:bg-[#ececf0]"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </nav>
         </>
