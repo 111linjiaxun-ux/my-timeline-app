@@ -1,0 +1,948 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+  }
+
+  /* Subtle paper grain. Very low-opacity fractal noise — visible as
+     texture, never as dirt, and it never sits above text. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0.5;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.035 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  ::selection {
+    background: #efe6d8;
+    color: #1f2a36;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  *::-webkit-scrollbar-thumb {
+    background: rgba(138, 109, 75, 0.35);
+    border-radius: 9999px;
+  }
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  input,
+  textarea,
+  button {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:ring-offset-1 focus-visible:ring-offset-white;
+  }
+}
+
+@layer components {
+  /* Soft airy card: borderless, SHADOWLESS solid white — the
+     card floats cleanly on the light-grey page background
+     with lots of empty space around it. Solid (not translucent)
+     so the calendar frame and side cards stay distinct on grey.
+     No ruled 1px border, no hard box, no drop shadow. */
+  .card {
+    @apply bg-white rounded-3xl;
+  }
+
+  /* Elegant editorial serif (reference: "To Her, A Memoir"
+     exhibition envelope — a refined Didone-style italic, NOT
+     casual handwriting). Playfair Display italic, with a Georgia
+     / Times serif fallback if the font link is offline. Used
+     for the greeting, the category title, the sticky-note
+     titles and the tab Chinese labels. The old casual script
+     (Snell / Brush Script) is gone — the user found it wrong
+     for this style. */
+  .font-script {
+    font-family: "Playfair Display", Georgia, "Times New Roman", "Songti SC", serif;
+    font-style: italic;
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  /* Elegant serif display title: generous tracking, soft italic
+     for Latin text, never black-heavy. Playfair Display now,
+     Georgia fallback. */
+  .title-serif {
+    font-family: "Playfair Display", Georgia, "Songti SC", "STSong", serif;
+    letter-spacing: 0.02em;
+    line-height: 1.15;
+  }
+
+  /* Paper card with the same faint grain as the page. */
+  .paper-card {
+    background-color: #ffffff;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.03 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+    @apply backdrop-blur-md rounded-3xl shadow-card;
+  }
+
+  .btn-primary {
+    @apply bg-accent text-white rounded-full px-4 py-2 text-xs font-mono uppercase tracking-wider min-h-[40px] hover:bg-accent-dark transition-colors;
+  }
+
+  /* Soft pill button (airy reference): no hard bordered rectangle,
+     just a soft white pill with a gentle shadow. Used for
+     "+ 新活动", the language toggle, Add, etc. */
+  .btn-code {
+    @apply font-mono uppercase tracking-wider text-xs bg-white text-ink rounded-full px-3.5 py-2 min-h-[36px] shadow-soft hover:bg-[#f1f1f2] transition-colors;
+  }
+
+  /* Lavender-grey hover accent (reference: the envelope's
+     lavender-grey label strip) — used sparingly on the
+     "+ 新活动" pill only, so the header picks up the
+     reference palette without repainting the whole page. */
+  .btn-lav:hover {
+    background-color: #e6e6ee;
+  }
+
+  /* Small monospace uppercase card title, e.g. "REMINDERS // 03". */
+  .card-title {
+    @apply font-mono text-[11px] uppercase tracking-[0.25em] text-ink;
+  }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0; }
+  }
+  .cursor-blink {
+    animation: blink 1s step-end infinite;
+  }
+
+  /* Paper LABEL tabs (reference: "To Her, A Memoir" envelope
+     — the lavender-grey label strip with small sans text).
+     FLAT rectangles, like paper labels stuck on the frame's
+     right edge: NO trapezoid any more — the trapezoid was
+     never liked — and the bottom is FLAT, never pointed, never
+     a flag/pennant, never a V-notch. At most 2px radius on the
+     outer corners. Pale lavender-grey / pale blue / pale blush
+     tints (the reference palette), ink text: the Chinese label
+     in the elegant Playfair italic serif, the English sub-label
+     in small mono uppercase, a thin ruled line between the
+     number and the label (like the ruled lines on the
+     envelope's labels). Active tab: clearly deeper shade of
+     the same hue + stronger shadow + protrudes further out.
+     NOTE: the tab colours live HERE as plain CSS, NOT in
+     tailwind.config.js — config changes need a dev-server
+     restart to show up, and twice the new tab colours
+     silently never rendered because the config file was
+     missed / not restarted. Plain classes in index.css are
+     picked up by HMR immediately, so the tabs really change. */
+  .tab-label {
+    border-radius: 2px;
+    box-shadow: 1px 2px 6px rgba(31, 42, 54, 0.14);
+  }
+  .tab-label-active {
+    box-shadow: 2px 4px 12px rgba(31, 42, 54, 0.28);
+  }
+
+  /* Tab colours — the reference palette (cream envelope,
+     lavender-grey label strip, pale blue ticket, pale blush
+     form), muted and editorial on the grey page.
+     `tab-*` = inactive, `tab-*-active` = active (clearly
+     deeper of the same hue). `tab-page-*` = the very pale
+     background of the matching overlay page. */
+  .tab-month { background-color: #c9c9d8; }
+  .tab-month-active { background-color: #a7a7bf; }
+  .tab-year { background-color: #c3d2e0; }
+  .tab-year-active { background-color: #a3b8cf; }
+  .tab-pending { background-color: #e3cdd2; }
+  .tab-pending-active { background-color: #d3adb8; }
+  .tab-page-month { background-color: #e8e8ef; }
+  .tab-page-year { background-color: #e3eaf2; }
+  .tab-page-pending { background-color: #f3e5e7; }
+
+  /* Thin ruled line inside a tab, between the number and the
+     label — like the ruled lines on the envelope's labels. */
+  .tab-rule {
+    width: 18px;
+    height: 1px;
+    background-color: rgba(31, 42, 54, 0.28);
+    flex-shrink: 0;
+  }
+
+  /* Vertical label for the right-side folder-tab bumps: text runs
+     top-to-bottom inside the bump. */
+  .vertical-tab-label {
+    writing-mode: vertical-rl;
+    text-orientation: mixed;
+    letter-spacing: 0.12em;
+  }
+
+  /* Pinned sticky note (journal / 手帐 style, "To Her, A Memoir"
+     reference): FLAT colours from the reference palette —
+     pale lavender / pale blue / pale blush, still muted and
+     flat, ins-style. The base colour comes from --note-bg
+     (set per tile in CategoryPage.tsx). FLAT: no shadow, no
+     gradient, no paper grain — just a solid muted colour,
+     like a plain sticky note. The tile itself is compact —
+     content flows top-to-bottom with no void in the middle. */
+  .sticky-note {
+    background-color: var(--note-bg, #d3b3ac);
+    border-radius: 0.25rem;
+  }
+
+  /* Wire paperclip holding the note (like the paperclip on the
+     polaroid in the reference): an inline SVG wire clip,
+     silver-grey, clipped over the tile's top edge and tilted a
+     little. The SVG itself lives in CategoryPage.tsx; this
+     class only positions it. No emoji — pure SVG. No shadow
+     either — the whole note stays flat. */
+  .paperclip {
+    position: absolute;
+    top: -8px;
+    left: 50%;
+    width: 16px;
+    height: 26px;
+    transform: translateX(-50%) rotate(-8deg);
+    z-index: 1;
+  }
+
+  /* ── Hang-tag card: the event edit form ───────────────
+     One solid soft beige （米色） tag (like a paper hang
+     tag): a small round hole near the top with a dotted
+     perforation line under it, a large serif title, mono
+     spec rows (label left, value right) and dotted rules
+     between sections. A single calm colour — no pastel
+     rotation, no tape, no separate cards. The beige is
+     deliberately less yellow than the earlier cream. */
+
+  .tag-form {
+    background-color: #faf7f1;
+  }
+
+  /* The punched hole at the top centre of the tag. */
+  .tag-hole {
+    display: block;
+    width: 14px;
+    height: 14px;
+    margin: 2px auto 0;
+    border-radius: 9999px;
+    background-color: #e3dccc;
+    border: 1px solid rgba(31, 42, 54, 0.22);
+  }
+
+  /* Dotted perforation line under the hole, spanning the
+     card width. */
+  .tag-perf {
+    border-top: 2px dotted rgba(31, 42, 54, 0.38);
+    margin-top: 10px;
+  }
+
+  /* Sections sit on the one card, separated by dotted
+     rules — no fills, no boxes, no gaps between cards. */
+  .tag-form .form-section {
+    padding: 16px 0 4px;
+    border-top: 2px dotted rgba(31, 42, 54, 0.3);
+    margin-top: 18px;
+  }
+  .tag-form .form-section-first {
+    border-top: none;
+    margin-top: 6px;
+    padding-top: 10px;
+  }
+
+  /* Mono section label, like the tag's OBJECT NO / NAME
+     rows: small uppercase mono, muted ink. The tiny
+     English micro-label next to the Chinese name is a
+     decorative annotation, set in the markup. */
+  .tag-section-label {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #625f55;
+  }
+  .tag-section-en {
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    color: #7d7767;
+  }
+
+  /* 类型块里的小组分隔（小类 / 种类）：等宽小标签 +
+     一条细点线，和规格行的点线同色，一行高，不占地方。 */
+  .type-group-label {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #625f55;
+    white-space: nowrap;
+  }
+  .type-group-rule {
+    flex: 1;
+    border-top: 1px dotted rgba(31, 42, 54, 0.22);
+  }
+
+  /* The clear per-section 编辑 button: a light pill with a
+     pencil and a firm ink outline, clearly visible on the
+     beige. The time section's pill is larger and bolder
+     so 修改时间 is never missed. */
+  .edit-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 7px 14px;
+    border-radius: 9999px;
+    border: 1px solid rgba(31, 42, 54, 0.3);
+    background-color: rgba(255, 255, 255, 0.55);
+    color: #1f2a36;
+    font-size: 13px;
+    line-height: 1;
+    white-space: nowrap;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+  }
+  .edit-pill:hover {
+    border-color: rgba(31, 42, 54, 0.5);
+    background-color: rgba(255, 255, 255, 0.85);
+  }
+  .edit-pill-strong {
+    min-height: 40px;
+    padding: 8px 16px;
+    border-color: rgba(31, 42, 54, 0.5);
+    background-color: rgba(255, 255, 255, 0.85);
+    font-weight: 600;
+  }
+
+  /* Spec rows (display state): mono label in a left
+     column, ink value to its right, faint dotted rule
+     between rows — clean lines, no boxes. Long values
+     wrap inside their column. */
+  .spec-row {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    padding: 7px 0;
+    border-bottom: 1px dotted rgba(31, 42, 54, 0.22);
+  }
+  .spec-row:last-child {
+    border-bottom: none;
+  }
+  .field-label {
+    width: 104px;
+    flex-shrink: 0;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #706c60;
+    overflow-wrap: anywhere;
+  }
+  .field-value {
+    flex: 1;
+    min-width: 0;
+    font-size: 15px;
+    line-height: 1.55;
+    color: #1f2a36;
+    overflow-wrap: anywhere;
+  }
+
+  /* 记录 log on the tag: mono date + ink entry, dotted
+     separators — the tag's quiet mono footer. */
+  .hist-row {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    padding: 7px 0;
+    border-bottom: 1px dotted rgba(31, 42, 54, 0.22);
+  }
+  .hist-row:last-child {
+    border-bottom: none;
+  }
+  .hist-date {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12px;
+    letter-spacing: 0.03em;
+    color: #706c60;
+    width: 78px;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .hist-text {
+    font-size: 14px;
+    line-height: 1.55;
+    color: #1f2a36;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  /* Dotted rule above the bottom 保存 / 取消 row. */
+  .tag-rule {
+    border-top: 2px dotted rgba(31, 42, 54, 0.3);
+  }
+
+  /* Form fields on the beige tag: very-light fill, thin
+     hairline border, small radius, no shadow — subtle on
+     the beige, still clearly fields. Scoped to the form
+     so every input / select / textarea picks the style
+     up; sizing and padding utilities still apply. */
+  .tag-form input,
+  .tag-form select,
+  .tag-form textarea {
+    background-color: rgba(255, 255, 255, 0.55);
+    border: 1px solid rgba(31, 42, 54, 0.2);
+    border-radius: 6px;
+    box-shadow: none;
+  }
+  .tag-form input:focus,
+  .tag-form select:focus,
+  .tag-form textarea:focus {
+    background-color: rgba(255, 255, 255, 0.85);
+    border-color: rgba(122, 110, 88, 0.65);
+  }
+
+  /* Venue search dropdown on the tag form: a white panel
+     under the cinema / venue input, ink text, small spec
+     chips and a mini collected mark — quiet on the beige,
+     clearly a picker. */
+  .venue-search {
+    position: relative;
+  }
+  .venue-search-menu {
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    z-index: 60;
+    min-width: 260px;
+    max-width: min(340px, 80vw);
+    max-height: 280px;
+    overflow-y: auto;
+    background-color: #fff;
+    border: 1px solid rgba(31, 42, 54, 0.2);
+    border-radius: 8px;
+    box-shadow: 0 10px 24px rgba(31, 42, 54, 0.14);
+    padding: 4px;
+  }
+  .venue-search-option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    cursor: pointer;
+    color: #1f2a36;
+  }
+  .venue-search-option-active {
+    background-color: #f3efe4;
+  }
+  .venue-search-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .venue-search-name {
+    font-size: 13px;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+  .venue-search-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .venue-search-city {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    letter-spacing: 0.06em;
+    color: #706c60;
+  }
+  .venue-search-spec {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 9999px;
+    border: 1px solid rgba(179, 64, 47, 0.45);
+    color: #b3402f;
+    white-space: nowrap;
+  }
+  .venue-search-collected {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 9999px;
+    background-color: #b3402f;
+    color: #fff;
+    white-space: nowrap;
+  }
+  /* 即将前往 mark in search results: the same pill in
+     the upcoming blue. */
+  .venue-search-upcoming {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    line-height: 1;
+    padding: 2px 5px;
+    border-radius: 9999px;
+    background-color: #2f5fb3;
+    color: #fff;
+    white-space: nowrap;
+  }
+  .venue-search-delete {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 15px;
+    line-height: 1;
+    color: #706c60;
+    border-radius: 6px;
+  }
+  .venue-search-delete:hover {
+    color: #1f2a36;
+    background-color: rgba(31, 42, 54, 0.06);
+  }
+  .venue-search-hint {
+    font-size: 12px;
+    line-height: 1.5;
+    color: #706c60;
+    padding: 6px 8px;
+  }
+  .venue-search-foot {
+    font-size: 11px;
+    line-height: 1.5;
+    color: #706c60;
+    padding: 6px 8px 4px;
+    border-top: 1px dotted rgba(31, 42, 54, 0.22);
+    margin-top: 4px;
+  }
+  /* Online results group + the explicit 联网搜索 action
+     (shared by VenueSearch and FilmSearch). */
+  .venue-search-group {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #706c60;
+    padding: 6px 8px 2px;
+    border-top: 1px dotted rgba(31, 42, 54, 0.22);
+    margin-top: 4px;
+  }
+  .venue-search-address {
+    font-size: 11px;
+    line-height: 1.4;
+    color: #706c60;
+    overflow-wrap: anywhere;
+  }
+  .venue-search-online-btn {
+    display: block;
+    width: 100%;
+    text-align: left;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #1f2a36;
+    padding: 6px 8px;
+    border-top: 1px dotted rgba(31, 42, 54, 0.22);
+    margin-top: 4px;
+    border-radius: 0 0 6px 6px;
+  }
+  .venue-search-online-btn:hover {
+    background-color: #f3efe4;
+  }
+  /* FilmSearch TMDB key settings in the dropdown footer. */
+  .film-search-keyfoot {
+    border-top: 1px dotted rgba(31, 42, 54, 0.22);
+    margin-top: 4px;
+    padding: 4px 8px 6px;
+  }
+  .film-search-keybtn {
+    font-size: 11px;
+    line-height: 1.5;
+    color: #706c60;
+    padding: 2px 4px;
+    border-radius: 6px;
+  }
+  .film-search-keybtn:hover {
+    color: #1f2a36;
+    background-color: rgba(31, 42, 54, 0.06);
+  }
+  .film-search-keyhint {
+    font-size: 11px;
+    line-height: 1.5;
+    color: #706c60;
+    padding: 2px 0;
+  }
+  .film-search-keyinput {
+    width: 100%;
+    outline: none;
+    font-size: 12px;
+    background-color: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(31, 42, 54, 0.2);
+    border-radius: 6px;
+    padding: 6px 8px;
+    margin-top: 4px;
+  }
+  .film-search-keyrow {
+    display: flex;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  /* Cancelled activities read as GREY everywhere they show:
+     a light grey fill with mid-grey text, clearly "off"
+     against the active category colours and the grey page
+     (the inset outline keeps a cancelled tile defined on
+     the page grey). The 已取消 marker and strikethrough
+     stay — only the colour changes. */
+  .cancelled-note {
+    --note-bg: #dedee1;
+    color: #616168;
+    box-shadow: inset 0 0 0 1px #c5c5ca;
+  }
+  .cancelled-note * {
+    color: #616168 !important;
+  }
+  .cancelled-status {
+    color: #616168;
+  }
+  .hist-row-cancelled .hist-date {
+    color: #7a7a80;
+  }
+  .hist-row-cancelled .hist-text {
+    color: #616168;
+  }
+
+  /* ── Venue compendium （活动场馆收集册） ──────────────
+     Collectible flat white cards on the grey page,
+     a scrolling filter sidebar beside the results,
+     small mono tag chips and a tag editor. Brick
+     red #b3402f stays the only strong accent (format
+     chips); no shadow, no gradient. */
+
+  /* Two-column compendium layout: a 260px filter
+     sidebar on the left, the cinemas taking the rest
+     of the screen. The sidebar sticks while the page
+     scrolls and scrolls on its own when its facet
+     groups run long. Below 900px the sidebar folds
+     behind a 筛选 toggle above the results. */
+  .compendium-layout {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    gap: 24px;
+    align-items: start;
+  }
+  .filter-sidebar {
+    position: sticky;
+    top: 16px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    background-color: #ffffff;
+    border: 1px solid rgba(31, 42, 54, 0.07);
+    border-radius: 16px;
+    padding: 14px;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(31, 42, 54, 0.25) transparent;
+  }
+  .filter-sidebar::-webkit-scrollbar {
+    width: 5px;
+  }
+  .filter-sidebar::-webkit-scrollbar-thumb {
+    background-color: rgba(31, 42, 54, 0.2);
+    border-radius: 9999px;
+  }
+  .compendium-results {
+    min-width: 0;
+  }
+  /* Narrow screens only: the 筛选 toggle and a result
+     count above the results (the sidebar carries
+     both on wide screens). */
+  .filter-toggle-btn {
+    display: none;
+  }
+  .results-count-narrow {
+    display: none;
+  }
+  @media (max-width: 899px) {
+    .compendium-layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    .filter-sidebar {
+      position: static;
+      max-height: none;
+      overflow-y: visible;
+      display: none;
+    }
+    .filter-sidebar-open {
+      display: block;
+    }
+    .filter-toggle-btn {
+      display: inline-flex;
+    }
+    .results-count-narrow {
+      display: inline;
+    }
+  }
+
+  /* One collectible entry: a flat white card. The
+     needsVenue variant is dashed and translucent — a
+     slot in the compendium still awaiting its cinema /
+     venue name. Compact padding keeps the denser
+     result grid short. */
+  .compendium-card {
+    @apply bg-white rounded-2xl p-3 transition-transform hover:-translate-y-0.5;
+    border: 1px solid rgba(31, 42, 54, 0.07);
+  }
+  .compendium-card-needs {
+    border: 1.5px dashed rgba(31, 42, 54, 0.32);
+    background-color: rgba(255, 255, 255, 0.55);
+  }
+
+  /* An upcoming-only entry: a pale blue tint — a
+     visit is coming, but the venue is not collected
+     yet. Flat like the other cards, no shadow. */
+  .compendium-card-upcoming {
+    background-color: #eef4fb;
+    border-color: rgba(47, 95, 179, 0.22);
+  }
+
+  /* An uncollected catalogue entry: greyed, waiting
+     for its first visit. Chips mute with the card. */
+  .compendium-card-uncollected {
+    background-color: #e4e4e7;
+    border-color: rgba(31, 42, 54, 0.1);
+  }
+  .compendium-card-uncollected .tag-chip-spec {
+    color: #8a8f98;
+    border-color: rgba(31, 42, 54, 0.18);
+  }
+  .compendium-card-uncollected .tag-chip-type {
+    color: #9aa0a8;
+  }
+
+  /* The brick-red 已收集 stamp on a collected card,
+     tilted like a hand stamp on a catalogue page. */
+  .collected-stamp {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    transform: rotate(8deg);
+    border: 1.5px solid rgba(179, 64, 47, 0.75);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    color: #b3402f;
+    opacity: 0.85;
+    pointer-events: none;
+    background-color: rgba(255, 255, 255, 0.35);
+  }
+
+  /* The blue 即将前往 stamp on a card with a future
+     visit, tilted the other way from the collected
+     stamp; below it when a card carries both. */
+  .upcoming-stamp {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    transform: rotate(-6deg);
+    border: 1.5px solid rgba(47, 95, 179, 0.7);
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 9px;
+    letter-spacing: 0.12em;
+    color: #2f5fb3;
+    opacity: 0.9;
+    pointer-events: none;
+    background-color: rgba(255, 255, 255, 0.35);
+  }
+  .upcoming-stamp-below {
+    top: 34px;
+  }
+
+  /* Collection page tabs （电影 / 表演 / 演出） and the
+     hub's three entry cards: flat paper labels in the
+     page's mono style, the active tab ink-filled. */
+  .venue-tabs {
+    display: inline-flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .venue-tab {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    padding: 6px 12px;
+    border-radius: 9999px;
+    border: 1px solid rgba(31, 42, 54, 0.2);
+    background-color: #ffffff;
+    color: rgba(31, 42, 54, 0.7);
+    transition: color 0.15s ease, background-color 0.15s ease;
+  }
+  .venue-tab:hover {
+    color: #1f2a36;
+  }
+  .venue-tab-active {
+    background-color: #1f2a36;
+    border-color: #1f2a36;
+    color: #ffffff;
+  }
+  .hub-entry {
+    min-height: 150px;
+  }
+
+  /* Provenance marks: 自加 (user-added) / 发现
+     (discovered outside the base catalogue). */
+  .tag-chip-mark {
+    color: #6b7280;
+    border: 1px dashed rgba(31, 42, 54, 0.3);
+  }
+
+  /* Small mono chips on a card: format （规格） in the
+     brick-red accent, type and category quiet. */
+  .tag-chip {
+    @apply inline-flex items-center rounded-sm px-1.5 py-px font-mono text-[10px] leading-relaxed;
+  }
+  .tag-chip-spec {
+    color: #b3402f;
+    border: 1px solid rgba(179, 64, 47, 0.45);
+  }
+  .tag-chip-type {
+    @apply text-muted;
+    border: 1px solid rgba(31, 42, 54, 0.2);
+  }
+  .tag-chip-cat {
+    @apply text-muted uppercase tracking-wider;
+  }
+
+  /* The small 标签 button on a cinema card. */
+  .tag-edit-btn {
+    @apply font-mono text-[10px] uppercase tracking-wider rounded-full px-2 py-1 min-h-[26px] text-muted hover:text-ink transition-colors;
+    border: 1px solid rgba(31, 42, 54, 0.18);
+    background-color: rgba(255, 255, 255, 0.75);
+  }
+
+  /* Tag editor: a flat white card over the page. */
+  .tag-editor-card {
+    @apply bg-white rounded-2xl p-5 w-full max-w-md;
+  }
+  .tag-editor-input {
+    @apply w-full rounded-lg border border-ink/15 bg-white px-3 py-2 text-sm text-ink;
+  }
+  .tag-editor-chip {
+    @apply font-mono text-xs rounded-full px-3 py-1.5 min-h-[32px] text-ink/80 hover:border-ink/40 transition-colors;
+    border: 1px solid rgba(31, 42, 54, 0.2);
+  }
+  .tag-editor-chip-on {
+    @apply bg-ink text-white;
+    border-color: #1f2a36;
+  }
+
+  /* Sidebar facets (streaming-style): a small mono
+     group label over toggle chips that wrap inside
+     the rail. Selected chips are ink-filled; each
+     carries its reachable-entry count in muted. */
+  .filter-search {
+    @apply w-full rounded-full border border-ink/15 bg-white px-4 py-2 text-sm text-ink min-h-[40px];
+  }
+  .facet-group {
+    margin-top: 16px;
+  }
+  .facet-group-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 10px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #5d646e;
+  }
+  .facet-group-count {
+    font-size: 9px;
+    letter-spacing: 0;
+    color: #ffffff;
+    background-color: #b3402f;
+    border-radius: 9999px;
+    padding: 0 5px;
+    line-height: 15px;
+  }
+  .facet-group-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 7px;
+  }
+  .filter-chip {
+    flex: 0 0 auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11px;
+    border-radius: 9999px;
+    padding: 5px 11px;
+    min-height: 30px;
+    color: rgba(31, 42, 54, 0.8);
+    border: 1px solid rgba(31, 42, 54, 0.2);
+    background-color: #ffffff;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+  }
+  .filter-chip:hover {
+    border-color: rgba(31, 42, 54, 0.45);
+  }
+  .filter-chip-active {
+    background-color: #1f2a36;
+    border-color: #1f2a36;
+    color: #ffffff;
+  }
+  .filter-chip-count {
+    margin-left: 5px;
+    font-size: 10px;
+    opacity: 0.55;
+  }
+
+  /* Collapsible result sections （国家 → 省 → 市）:
+     a full-width header row with the section name,
+     its 已收集 n/m progress and a chevron. Sections
+     start collapsed so the page opens short, and
+     read expanded while any filter is active. */
+  .collapse-head {
+    display: flex;
+    width: 100%;
+    align-items: baseline;
+    gap: 10px;
+    text-align: left;
+    padding: 10px 2px;
+    border-bottom: 1px dotted rgba(31, 42, 54, 0.22);
+  }
+  .collapse-head:hover .collapse-title {
+    color: #b3402f;
+  }
+  .collapse-chevron {
+    flex: 0 0 auto;
+    margin-left: auto;
+    font-size: 16px;
+    line-height: 1;
+    color: #5d646e;
+    transition: transform 0.15s ease;
+  }
+  .collapse-chevron-open {
+    transform: rotate(90deg);
+  }
+  .collapse-body {
+    padding-top: 10px;
+  }
+  .collapse-indent {
+    padding-left: 12px;
+  }
+}

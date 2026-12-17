@@ -1,0 +1,158 @@
+/**
+ * cityRegions.ts — GENERATED, do not edit by hand.
+ * Built by /tmp/ne/build_map_regions.py from Natural Earth
+ * 10m admin-1 (states/provinces) + admin-0 (countries),
+ * resolved by point-in-polygon against cities.ts.
+ *
+ * Key: normalized city name — same normalisation as
+ * lookupCity in cities.ts (trim, lowercase, drop
+ * apostrophes and spaces). Value: the region key used
+ * as data-region on the world-map.svg paths — an
+ * adm1_code (e.g. Jiangsu = "CHN-1818") when the city
+ * falls inside an admin-1 polygon, otherwise the
+ * country's ISO_A3 (e.g. "SGP"). The Footprints map
+ * fills the region of every attended activity's city
+ * in brick red (#b3402f).
+ */
+
+export const CITY_REGIONS: Record<string, string> = {
+  "amsterdam": "NLD-3486",
+  "auckland": "NZL-3398",
+  "bangkok": "THA-416",
+  "beijing": "CHN-1155",
+  "berlin": "DEU-1599",
+  "busan": "KOR-2507",
+  "changsha": "CHN-1808",
+  "chengdu": "CHN-1809",
+  "chicago": "USA-3546",
+  "chongqing": "CHN-1154",
+  "dalian": "CHN-1813",
+  "dubai": "ARE-350",
+  "fuzhou": "CHN-1178",
+  "guangzhou": "CHN-1180",
+  "guiyang": "CHN-1153",
+  "haikou": "CHN-1775",
+  "hangzhou": "CHN-1820",
+  "hanoi": "VNM-462",
+  "harbin": "CHN-1839",
+  "hochiminhcity": "VNM-501",
+  "hongkong": "HKG-5157",
+  "jakarta": "IDN-1227",
+  "jinan": "CHN-1814",
+  "kaohsiung": "TWN-1156",
+  "kualalumpur": "MYS-4831",
+  "kunming": "CHN-1810",
+  "kyoto": "JPN-1850",
+  "lanzhou": "CHN-1150",
+  "lhasa": "CHN-1662",
+  "london": "GBR-2080",
+  "losangeles": "USA-3521",
+  "macao": "MAC+00?",
+  "macau": "MAC+00?",
+  "madrid": "ESP-5833",
+  "melbourne": "AUS-2656",
+  "moscow": "RUS-2365",
+  "nanjing": "CHN-1818",
+  "nanning": "CHN-1152",
+  "newyork": "USA-3559",
+  "osaka": "JPN-1852",
+  "paris": "FRA-5333",
+  "qingdao": "CHN-1814",
+  "rome": "ITA-5422",
+  "saigon": "VNM-501",
+  "sanfrancisco": "USA-3521",
+  "seoul": "KOR-2497",
+  "shanghai": "CHN-1819",
+  "shenyang": "CHN-1813",
+  "shenzhen": "CHN-1180",
+  "singapore": "SGP-4873",
+  "suzhou": "CHN-1818",
+  "sydney": "AUS-2654",
+  "taichung": "TWN-1174",
+  "taipei": "TWN-1166",
+  "tianjin": "CHN-1816",
+  "tokyo": "JPN-1860",
+  "toronto": "CAN-682",
+  "urumqi": "CHN-1756",
+  "vienna": "AUT-2331",
+  "wuhan": "CHN-1807",
+  "xiamen": "CHN-1178",
+  "xian": "CHN-1804",
+  "zhengzhou": "CHN-1812",
+  "zurich": "CHE-176",
+  "ürümqi": "CHN-1756",
+  "上海": "CHN-1819",
+  "东京": "JPN-1860",
+  "乌鲁木齐": "CHN-1756",
+  "京都": "JPN-1850",
+  "伦敦": "GBR-2080",
+  "兰州": "CHN-1150",
+  "北京": "CHN-1155",
+  "南京": "CHN-1818",
+  "南宁": "CHN-1152",
+  "厦门": "CHN-1178",
+  "台中": "TWN-1174",
+  "台北": "TWN-1166",
+  "吉隆坡": "MYS-4831",
+  "哈尔滨": "CHN-1839",
+  "墨尔本": "AUS-2656",
+  "多伦多": "CAN-682",
+  "大连": "CHN-1813",
+  "大阪": "JPN-1852",
+  "天津": "CHN-1816",
+  "奥克兰": "NZL-3398",
+  "巴黎": "FRA-5333",
+  "广州": "CHN-1180",
+  "悉尼": "AUS-2654",
+  "成都": "CHN-1809",
+  "拉萨": "CHN-1662",
+  "新加坡": "SGP-4873",
+  "旧金山": "USA-3521",
+  "昆明": "CHN-1810",
+  "曼谷": "THA-416",
+  "杭州": "CHN-1820",
+  "柏林": "DEU-1599",
+  "武汉": "CHN-1807",
+  "沈阳": "CHN-1813",
+  "河内": "VNM-462",
+  "洛杉矶": "USA-3521",
+  "济南": "CHN-1814",
+  "海口": "CHN-1775",
+  "深圳": "CHN-1180",
+  "澳门": "MAC+00?",
+  "福州": "CHN-1178",
+  "纽约": "USA-3559",
+  "维也纳": "AUT-2331",
+  "罗马": "ITA-5422",
+  "胡志明市": "VNM-501",
+  "芝加哥": "USA-3546",
+  "苏州": "CHN-1818",
+  "苏黎世": "CHE-176",
+  "莫斯科": "RUS-2365",
+  "西安": "CHN-1804",
+  "贵阳": "CHN-1153",
+  "迪拜": "ARE-350",
+  "郑州": "CHN-1812",
+  "重庆": "CHN-1154",
+  "釜山": "KOR-2507",
+  "长沙": "CHN-1808",
+  "阿姆斯特丹": "NLD-3486",
+  "雅加达": "IDN-1227",
+  "青岛": "CHN-1814",
+  "首尔": "KOR-2497",
+  "香港": "HKG-5157",
+  "马德里": "ESP-5833",
+  "高雄": "TWN-1156",
+};
+
+/** Same normalisation as lookupCity in cities.ts. */
+const norm = (s: string): string =>
+  s.trim().toLowerCase().replace(/['\u2019\s]/g, "");
+
+/** City name (Chinese or English) -> region key, or null
+ *  when the city is not in the table (then it gets no
+ *  dot and no fill). */
+export function lookupRegion(name: string | undefined | null): string | null {
+  if (!name || !name.trim()) return null;
+  return CITY_REGIONS[norm(name)] ?? null;
+}
