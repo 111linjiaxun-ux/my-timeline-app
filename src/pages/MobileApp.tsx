@@ -289,7 +289,7 @@ export default function MobileApp() {
 
   return (
     <div
-      className={`flex flex-col overflow-hidden text-ink ${page === "month" ? "bg-white" : "bg-paper"}`}
+      className={`mobile-app flex flex-col overflow-hidden text-ink ${page === "month" ? "bg-white" : "bg-paper"}`}
       style={{ height: "100dvh" }}
     >
       {/* 隐藏挂载现有 Calendar：只承载它的编辑表单弹窗。
@@ -313,7 +313,7 @@ export default function MobileApp() {
         >
           <Menu size={22} strokeWidth={1.8} />
         </button>
-        <h1 className="min-w-0 flex-1 truncate text-[26px] font-bold leading-none tracking-tight text-ink">
+        <h1 className="font-mobile-title min-w-0 flex-1 truncate text-[26px] leading-tight text-ink">
           {page === "month"
             ? lang === "zh"
               ? "我的时间线"
@@ -429,14 +429,33 @@ export default function MobileApp() {
                           >
                             {cell.day}
                           </span>
-                          <span
-                            className={`line-clamp-2 text-[11px] font-medium leading-[14px] text-ink ${
-                              first.status === "cancelled"
-                                ? "text-[#616168] line-through"
-                                : ""
-                            }`}
-                          >
-                            {first.title}
+                          <span className="min-w-0">
+                            <span
+                              className={`line-clamp-2 text-[11px] font-medium leading-[14px] text-ink ${
+                                first.status === "cancelled"
+                                  ? "text-[#616168] line-through"
+                                  : ""
+                              }`}
+                            >
+                              {first.title}
+                            </span>
+                            {(() => {
+                              const occ = occOnDay(first, cell.day);
+                              const meta = [
+                                occ?.time,
+                                placeOf(first, occ) ||
+                                  (lang === "zh"
+                                    ? categoryDisplayLabel(first.category ?? "Other")
+                                    : first.category),
+                              ]
+                                .filter(Boolean)
+                                .join(" · ");
+                              return meta ? (
+                                <span className="mt-0.5 block truncate text-[10px] leading-[12px] text-ink/55">
+                                  {meta}
+                                </span>
+                              ) : null;
+                            })()}
                           </span>
                         </span>
                         {dayEvents.length > 1 && (
@@ -476,7 +495,7 @@ export default function MobileApp() {
 
             {/* 底部统计：本月 X 个活动 · Y 天 + 分类占比条 */}
             <div className="shrink-0 border-t border-ink/10 pb-1 pt-3">
-              <p className="text-[20px] font-bold leading-tight tracking-tight text-ink">
+              <p className="font-mobile-title text-[20px] leading-tight text-ink">
                 {lang === "zh"
                   ? `本月 ${monthStats.total} 个活动 · ${monthStats.dayCount} 天`
                   : `${monthStats.total} activities · ${monthStats.dayCount} days`}
@@ -570,7 +589,7 @@ export default function MobileApp() {
             ) : (
               annualGroups.map((group) => (
                 <div key={group.month ?? "none"}>
-                  <h2 className="mb-2 px-1 font-script text-lg italic text-ink">
+                  <h2 className="mb-2 px-1 font-mobile-title text-lg text-ink">
                     {group.month
                       ? lang === "zh"
                         ? `${group.month}月`
@@ -638,7 +657,7 @@ export default function MobileApp() {
             style={{ paddingBottom: "max(env(safe-area-inset-bottom), 16px)" }}
           >
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="font-script text-xl italic text-ink">
+              <h2 className="font-mobile-title text-xl text-ink">
                 {lang === "zh"
                   ? `${viewMonth}月${sheetDay}日`
                   : `${new Date(viewYear, viewMonth - 1, sheetDay).toLocaleString("en", { month: "long" })} ${sheetDay}`}
@@ -715,7 +734,7 @@ export default function MobileApp() {
                       active ? "bg-[#f4f8fa]" : "active:bg-[#f7f7f8]"
                     }`}
                   >
-                    <span className="font-script text-[19px] italic text-ink">
+                    <span className="font-mobile-title text-[19px] text-ink">
                       {item[lang]}
                     </span>
                     {item.id === "pending" && pendingEvents.length > 0 && (
