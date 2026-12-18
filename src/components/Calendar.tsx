@@ -300,6 +300,9 @@ type FormState = {
   link: string;
   notes: string;
   tags: string[];
+  /** Quick 记录标记：编辑 quick 时带进来，保存时只有仍是
+   *  普通事件才保留；改成正式种类就清掉。 */
+  quick: boolean;
 };
 
 const emptyForm = (): FormState => ({
@@ -322,6 +325,7 @@ const emptyForm = (): FormState => ({
   link: "",
   notes: "",
   tags: [],
+  quick: false,
 });
 
 /** Draft row for adding one occurrence (multi / yearly lists). */
@@ -552,6 +556,14 @@ export interface CalendarFormApi {
   newAnnual: () => void;
   newPending: () => void;
   newOnDate: (year: number, month: number, day: number) => void;
+  /** Quick 记录的增/改/删都走这里：events 的主人是这个组件，
+   *  手机版直接写 localStorage 会被这里的 persist 覆盖。 */
+  saveQuick: (ev: CalendarEvent) => void;
+  deleteEventById: (id: string) => void;
+  /** 把一条 quick 转正式：打开正式表单预填标题/日期/备注/链接，
+   *  保存时更新同一条记录并清掉 quick 标记，不重复。取消则
+   *  quick 原样保留。 */
+  convertQuick: (ev: CalendarEvent) => void;
 }
 
 export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: MutableRefObject<(() => void) | null>; formApiRef?: MutableRefObject<CalendarFormApi | null> }) {
@@ -794,6 +806,11 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
         roughTime: s.roughTime,
         attendedYears: [...s.attendedYears],
         lastHeldYear: s.lastHeldYear,
+        attendance: s.attendance,
+        status: s.status,
+        rescheduledFrom: s.rescheduledFrom,
+        city: s.city,
+        venue: s.venue,
       }));
       setNewOcc({ ...snap.newOcc });
     } else if (id === "films") {
@@ -802,6 +819,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     } else if (id === "details") {
       setForm((f) => ({
         ...f,
+        occurrences: s.occurrences.map((o) => ({ ...o })),
         attendance: s.attendance,
         status: s.status,
         rescheduledFrom: s.rescheduledFrom,
@@ -1278,6 +1296,33 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
           setSaveError("");
           setTagInput("");
         },
+        saveQuick: (ev: CalendarEvent) => {
+          setEvents((prev) =>
+            prev.some((e) => e.id === ev.id)
+              ? prev.map((e) => (e.id === ev.id ? { ...e, ...ev } : e))
+              : [...prev, ev]
+          );
+        },
+        deleteEventById: (id: string) => {
+          setEvents((prev) => prev.filter((e) => e.id !== id));
+        },
+        convertQuick: (ev: CalendarEvent) => {
+          setEditing({ ...ev, kind: "once", quick: undefined });
+          setForm({
+            ...emptyForm(),
+            title: ev.title,
+            kind: "once",
+            attendance: "follow",
+            occurrences: (ev.occurrences ?? []).map((o) => ({ ...o })),
+            roughTime: ev.roughTime || "",
+            link: ev.link || "",
+            notes: ev.notes || "",
+            quick: false,
+          });
+          setNewOcc(emptyDraft(month + 1, year));
+          setSaveError("");
+          setTagInput("");
+        },
       };
     }
   });
@@ -1333,6 +1378,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       link: ev.link || "",
       notes: ev.notes || "",
       tags: ev.tags ? [...ev.tags] : [],
+      quick: ev.quick === true,
     });
     setNewOcc(emptyDraft(month + 1, year));
     setSaveError("");
@@ -2207,6 +2253,9 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       link: form.link.trim() || undefined,
       notes: form.notes.trim() || undefined,
       tags: form.tags.length ? [...form.tags] : undefined,
+      // Quick 标记只在仍是普通事件时保留；转正式（改了种类）
+      // 就清掉，活动从待整理列表里消失、不重复。
+      quick: form.quick && form.kind === "note" ? true : undefined,
     };
 
     // 留痕：把这次保存和上次保存的版本对比，检测到的变化
@@ -2418,23 +2467,11 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
               ? `${o.year}年${occurrenceRangeLabelLang(o, lang)}`
               : `${occurrenceRangeLabelLang(o, lang)}, ${o.year}`
             : occurrenceDateLabelLang(o, lang);
-        const base = `${datePart}${o.time ? ` · ${o.time}` : ""}${o.price?.trim() ? ` · ${priceWithYen(o.price)}` : ""}${o.director?.trim() ? ` · ${STRINGS[lang].directorLabel} ${o.director.trim()}` : ""}`;
-        // 院线电影的首映场 / 影迷活动的首映礼或见面会：
-        // 直接看到形式和主创。观影团和首映互相独立，可以
-        // 同时出现（观影团 · 猫眼观影团 · 首映 · …）。
-        const flags: string[] = [];
-        if (o?.isPremiere) {
-          flags.push(`${STRINGS[lang].premiereMarker}${o.cast?.trim() ? ` · Cast ${o.cast.trim()}` : ""}`);
-        }
-        if (o?.isMeetup) {
-          flags.push(`${STRINGS[lang].meetupMarker}${o.cast?.trim() ? ` · Cast ${o.cast.trim()}` : ""}`);
-        }
-        if (o?.isGroupViewing) {
-          flags.push(`${STRINGS[lang].groupViewingMarker}${o.organizer?.trim() ? ` · ${o.organizer.trim()}` : ""}`);
-        }
-        return [
-          { label: STRINGS[lang].dateLabel, value: flags.length > 0 ? `${flags.join(" · ")} · ${base}` : base },
-        ];
+        // 时间地点摘要：日期时间 · 城市/影院/场馆 · 影厅 · 规格。
+        const place = [o.city || form.city, o.cinema || form.venue, o.hall, o.format]
+          .map((x) => x?.trim()).filter(Boolean).join(" · ");
+        const base = `${datePart}${o.time ? ` · ${o.time}` : ""}${place ? ` · ${place}` : ""}`;
+        return [{ label: STRINGS[lang].dateLabel, value: base }];
       }
       // 传闻：还没定具体日期时，写大致时间（手填的 roughTime，
       // 或只选了年月时按年月生成的那句）。
@@ -2501,6 +2538,24 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     return [];
   };
 
+  /** 时间地点组的参与方式 / 状态摘要行（原在具体信息，
+      现归时间地点组；普通事件无参与方式）。 */
+  const attendanceStatusRows = (): { label: string; value: ReactNode }[] => {
+    const rows: { label: string; value: ReactNode }[] = [];
+    if (form.kind !== "note") {
+    }
+    if (form.status === "cancelled") {
+      rows.push({ label: STRINGS[lang].statusLabel, value: <span className="cancelled-status">{STRINGS[lang].statusCancelled}</span> });
+    }
+    if (form.status === "rescheduled") {
+      rows.push({ label: STRINGS[lang].statusLabel, value: STRINGS[lang].statusRescheduled });
+      if (form.rescheduledFrom.trim()) {
+        rows.push({ label: STRINGS[lang].rescheduledFromLabel, value: form.rescheduledFrom.trim() });
+      }
+    }
+    return rows;
+  };
+
   /** 影片块的字段行：按年份分组，一年一行（年份作字段名），
       写那年的影片名（首映的标上首映）。 */
   const filmsRows = (): { label: string; value: ReactNode }[] => {
@@ -2535,14 +2590,13 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   const detailsRows = (): { label: string; value: ReactNode }[] => {
     const rows: { label: string; value: ReactNode }[] = [];
     if (form.kind !== "note") {
-      const city =
+      const city = form.kind === "once" ? "" :
         form.city ||
-        (form.category === "Film" && form.kind === "once" ? form.occurrences[0]?.city : "") ||
         // Workshop 系列： the city may live on the sessions.
         (form.category === "Workshop" ? form.occurrences.find((o) => o.city)?.city : "") ||
         "";
       if (city) rows.push({ label: STRINGS[lang].cityLabel, value: city });
-      const venue =
+      const venue = form.kind === "once" ? "" :
         form.venue ||
         (form.category === "Workshop" ? form.occurrences.find((o) => o.venue)?.venue : "") ||
         "";
@@ -2556,17 +2610,16 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
         rows.push({ label: STRINGS[lang].instructorLabel, value: form.instructor.trim() });
       }
     }
-    if (form.status === "cancelled") {
-      rows.push({
-        label: STRINGS[lang].statusLabel,
-        value: <span className="cancelled-status">{STRINGS[lang].statusCancelled}</span>,
-      });
-    }
-    if (form.status === "rescheduled") {
-      rows.push({ label: STRINGS[lang].statusLabel, value: STRINGS[lang].statusRescheduled });
-      if (form.rescheduledFrom.trim()) {
-        rows.push({ label: STRINGS[lang].rescheduledFromLabel, value: form.rescheduledFrom.trim() });
-      }
+    // 单次电影的具体信息摘要：导演 / 票价 / 首映礼 / 观影团。
+    if (form.kind === "once") {
+      const o = form.occurrences[0];
+      const parts: string[] = [];
+      if (o?.director?.trim()) parts.push(`${STRINGS[lang].directorLabel} ${o.director.trim()}`);
+      if (o?.price?.trim()) parts.push(priceWithYen(o.price));
+      if (o?.isPremiere) parts.push(`${STRINGS[lang].premiereMarker}${o.cast?.trim() ? ` · Cast ${o.cast.trim()}` : ""}`);
+      if (o?.isMeetup) parts.push(`${STRINGS[lang].meetupMarker}${o.cast?.trim() ? ` · Cast ${o.cast.trim()}` : ""}`);
+      if (o?.isGroupViewing) parts.push(`${STRINGS[lang].groupViewingMarker}${o.organizer?.trim() ? ` · ${o.organizer.trim()}` : ""}`);
+      if (parts.length > 0) rows.unshift({ label: STRINGS[lang].stepDetails, value: parts.join(" · ") });
     }
     if (form.tags.length > 0) {
       rows.push({ label: STRINGS[lang].tagsLabel, value: form.tags.join(lang === "zh" ? "、" : ", ") });
@@ -3919,6 +3972,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     {/* 点日历某天进来时，这行已经预填了点的那天，
                         照样能改 — 没有“藏起 Date”这种特例了。 */}
                     <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-date-row">
+                      <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
                       <input
                         type="number"
                         min={1}
@@ -4003,6 +4057,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         也是一行：地点不一定是电影院，影厅可选。 */}
                     {form.category === "Film" && (
                       <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-place-row">
+                        <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
                         <input
                           value={form.occurrences[0]?.city ?? ""}
                           onChange={(e) => updateOccurrence(0, { city: e.target.value || undefined })}
@@ -4028,33 +4083,40 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                           placeholder={form.subType === "fan" ? STRINGS[lang].hallOptionalPh : STRINGS[lang].hallPh}
                           className="flex-1 min-w-[80px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
                         />
-                      </div>
-                    )}
-                    {/* 导演（院线 / 影迷）：标题行联网搜索选中
-                        电影后自动填入，也可直接输入。 */}
-                    <div className="occ-director-price-row">
-                    {form.category === "Film" && (
-                      <div className="flex items-center gap-1.5 mt-2 occ-full-row occ-director-cell">
                         <input
-                          value={form.occurrences[0]?.director ?? ""}
-                          onChange={(e) => updateOccurrence(0, { director: e.target.value || undefined })}
-                          placeholder={STRINGS[lang].directorPh}
-                          className="flex-1 min-w-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                          value={form.occurrences[0]?.format ?? ""}
+                          onChange={(e) => updateOccurrence(0, { format: e.target.value || undefined })}
+                          placeholder={STRINGS[lang].formatPh}
+                          className="flex-1 min-w-[56px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
                         />
                       </div>
                     )}
-                    {/* 票价：一次活动的票价，跟在日期那一行下面。
-                        格子只留短短一截，不占满整行。 */}
-                    <div className="flex items-center gap-1.5 mt-2 occ-price-row occ-price-cell">
-                      <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].priceLabel}</span>
-                      <input
-                        value={form.occurrences[0]?.price ?? ""}
-                        onChange={(e) => updateOccurrence(0, { price: e.target.value || undefined })}
-                        placeholder={STRINGS[lang].pricePh}
-                        className="w-44 shrink-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                      />
-                    </div>
-                    </div>
+                    {/* 非电影单次：地点行 = 城市（短）+ 场馆，绑活动级
+                        city / venue（原在具体信息，现归时间地点组）。 */}
+                    {form.category !== "Film" && (
+                      <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-place-row occ-place-row-venue">
+                        <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
+                        <input
+                          value={form.city}
+                          onChange={(e) => setForm({ ...form, city: e.target.value })}
+                          placeholder={STRINGS[lang].cityPh}
+                          className="flex-1 min-w-[64px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                        />
+                        <VenueSearch
+                          value={form.venue}
+                          onChange={(v) => setForm({ ...form, venue: v })}
+                          onPick={pickEventVenue}
+                          options={venueOptionsFor(form.category, form.subType)}
+                          city={form.city}
+                          kind="venue"
+                          placeholder={STRINGS[lang].venueSearchVenuePh}
+                          className="flex-1 min-w-[100px]"
+                          inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                          onDeleteLibrary={deleteVenueSearchLibrary}
+                          onSaveOnline={saveOnlineVenueToLibrary}
+                        />
+                      </div>
+                    )}
                     {/* 还没定日期（传闻）：只知道大概月份时填这里，
                         不用硬填具体日期。只选了年月、没填日时，
                         保存也会按所选年月记成大致时间。 */}
@@ -4072,92 +4134,6 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         </p>
                       </div>
                     )}
-                    {/* 院线电影也可以是首映礼 / 见面会：这场本身
-                        就是首映 — 开关打开才露出 Cast 那一行，
-                        没开就不存，和电影节 / 影展的场次一样。
-                        观影团也是这里的一个开关，和首映互相独立
-                        （一场观影团也可以是首映）：打开才露出
-                        观影团组织那一行。 */}
-                    {form.category === "Film" && form.subType === "theatrical" && (
-                      <div className="flex items-center gap-1.5 flex-wrap mt-2 occ-toggle-row">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            form.occurrences[0]?.isPremiere
-                              ? updateOccurrence(0, { isPremiere: undefined, cast: undefined })
-                              : updateOccurrence(0, { isPremiere: true })
-                          }
-                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
-                        >
-                          {STRINGS[lang].premiereToggle}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            form.occurrences[0]?.isGroupViewing
-                              ? updateOccurrence(0, { isGroupViewing: undefined, organizer: undefined })
-                              : updateOccurrence(0, { isGroupViewing: true })
-                          }
-                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isGroupViewing ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
-                        >
-                          {STRINGS[lang].groupViewingToggle}
-                        </button>
-                        {form.occurrences[0]?.isPremiere && (
-                          <input
-                            value={form.occurrences[0]?.cast ?? ""}
-                            onChange={(e) => updateOccurrence(0, { cast: e.target.value || undefined })}
-                            placeholder={STRINGS[lang].castPh}
-                            className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                          />
-                        )}
-                        {form.occurrences[0]?.isGroupViewing && (
-                          <input
-                            value={form.occurrences[0]?.organizer ?? ""}
-                            onChange={(e) => updateOccurrence(0, { organizer: e.target.value || undefined })}
-                            placeholder={STRINGS[lang].organizerPh}
-                            className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                          />
-                        )}
-                      </div>
-                    )}
-                    {/* 影迷活动：活动形式二选一 — 首映礼 或 见面会，
-                        再点一下就取消；选了才露出 Cast 那一行，
-                        都不选就是一场普通的影迷活动，什么都不存。 */}
-                    {form.category === "Film" && form.subType === "fan" && (
-                      <div className="flex items-center gap-1.5 flex-wrap mt-2 occ-toggle-row">
-                        <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].eventFormLabel}</span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            form.occurrences[0]?.isPremiere
-                              ? updateOccurrence(0, { isPremiere: undefined, cast: undefined })
-                              : updateOccurrence(0, { isPremiere: true, isMeetup: undefined })
-                          }
-                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
-                        >
-                          {STRINGS[lang].premiere}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            form.occurrences[0]?.isMeetup
-                              ? updateOccurrence(0, { isMeetup: undefined, cast: undefined })
-                              : updateOccurrence(0, { isMeetup: true, isPremiere: undefined })
-                          }
-                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isMeetup ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
-                        >
-                          {STRINGS[lang].meetup}
-                        </button>
-                        {(form.occurrences[0]?.isPremiere || form.occurrences[0]?.isMeetup) && (
-                          <input
-                            value={form.occurrences[0]?.cast ?? ""}
-                            onChange={(e) => updateOccurrence(0, { cast: e.target.value || undefined })}
-                            placeholder={STRINGS[lang].castPh}
-                            className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                          />
-                        )}
-                      </div>
-                    )}
                     {form.occurrences.length > 1 && (
                       <p className="text-[11px] text-muted mt-1.5 leading-relaxed">
                         {STRINGS[lang].onceKeepsFirst}
@@ -4173,6 +4149,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     {form.kind === "note" && (
                       <div className="py-2">
                     <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-date-row occ-note-date-row">
+                      <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
                       <input
                         type="number"
                         min={1}
@@ -4675,10 +4652,59 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                       {errEl}
                       </div>
                     )}
+                    {/* 参与方式 + 状态：时间地点组（何时何地、我怎么参与）。 */}
+                      {/* 普通事件没有参与方式：上映日 / 回归日不是
+                          去参加的活动，不用选参加还是只关注。 */}
+                      {form.kind !== "note" && (
+                      <div className="py-1.5">
+                        <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted">{STRINGS[lang].attendanceLabel}</span>
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {ATTENDANCE_OPTIONS.map((o) => (
+                            <button
+                              key={o.id}
+                              type="button"
+                              onClick={() => setForm({ ...form, attendance: o.id })}
+                              className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.attendance === o.id ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                            >
+                              {lang === "zh" ? o.label : o.en}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      )}
+                {/* 状态：正常 / 已取消 / 改期。改期时露出原定
+                    日期那一行（自动填当前第一个日期，可以改）。
+                    普通事件也有状态（上映日也可以取消 / 改期）。 */}
+                <div className="py-1.5">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted">{STRINGS[lang].statusLabel}</span>
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {STATUS_OPTIONS.map((o) => (
+                      <button
+                        key={o.id || "normal"}
+                        type="button"
+                        onClick={() => setStatus(o.id)}
+                        className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.status === o.id ? (o.id === "cancelled" ? "bg-[#6a6a71] text-white border-[#6a6a71]" : "bg-ink text-white border-ink") : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                      >
+                        {lang === "zh" ? o.label : o.en}
+                      </button>
+                    ))}
+                  </div>
+                  {form.status === "rescheduled" && (
+                    <div className="flex items-center gap-1.5 mt-2">
+                      <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted w-20 flex-shrink-0">{STRINGS[lang].rescheduledFromLabel}</span>
+                      <input
+                        value={form.rescheduledFrom}
+                        onChange={(e) => setForm({ ...form, rescheduledFrom: e.target.value })}
+                        placeholder={STRINGS[lang].rescheduledFromPh}
+                        className="flex-1 min-w-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                      />
+                    </div>
+                  )}
+                </div>
                     {sectionButtons("time")}
                   </div>
                 ) : (
-                  sectionDisplay("time", fieldRows(timeRows(), STRINGS[lang].sectionTimeEmpty))
+                  sectionDisplay("time", fieldRows([...timeRows(), ...attendanceStatusRows()], STRINGS[lang].sectionTimeEmpty))
                 )}
               </div>
             )}
@@ -4845,54 +4871,122 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                   <div>
                     {sectionHead("details")}
                     <div className="pb-3">
-                      {/* 普通事件没有参与方式：上映日 / 回归日不是
-                          去参加的活动，不用选参加还是只关注。 */}
-                      {form.kind !== "note" && (
-                      <div className="py-1.5">
-                        <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted">{STRINGS[lang].attendanceLabel}</span>
-                        <div className="flex flex-wrap gap-1.5 mt-2">
-                          {ATTENDANCE_OPTIONS.map((o) => (
-                            <button
-                              key={o.id}
-                              type="button"
-                              onClick={() => setForm({ ...form, attendance: o.id })}
-                              className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.attendance === o.id ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
-                            >
-                              {lang === "zh" ? o.label : o.en}
-                            </button>
-                          ))}
-                        </div>
+                      {/* 导演 / 票价 / 首映礼 / 观影团：具体信息组（单次电影）。 */}
+                      {form.kind === "once" && (
+                      <div className="occ-meta-wrap">
+                    {/* 导演（院线 / 影迷）：标题行联网搜索选中
+                        电影后自动填入，也可直接输入。 */}
+                    <div className="occ-director-price-row">
+                    {form.category === "Film" && (
+                      <div className="flex items-center gap-1.5 mt-2 occ-full-row occ-director-cell">
+                        <input
+                          value={form.occurrences[0]?.director ?? ""}
+                          onChange={(e) => updateOccurrence(0, { director: e.target.value || undefined })}
+                          placeholder={STRINGS[lang].directorPh}
+                          className="flex-1 min-w-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                        />
                       </div>
-                      )}
-                {/* 状态：正常 / 已取消 / 改期。改期时露出原定
-                    日期那一行（自动填当前第一个日期，可以改）。
-                    普通事件也有状态（上映日也可以取消 / 改期）。 */}
-                <div className="py-1.5">
-                  <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted">{STRINGS[lang].statusLabel}</span>
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {STATUS_OPTIONS.map((o) => (
-                      <button
-                        key={o.id || "normal"}
-                        type="button"
-                        onClick={() => setStatus(o.id)}
-                        className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.status === o.id ? (o.id === "cancelled" ? "bg-[#6a6a71] text-white border-[#6a6a71]" : "bg-ink text-white border-ink") : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
-                      >
-                        {lang === "zh" ? o.label : o.en}
-                      </button>
-                    ))}
-                  </div>
-                  {form.status === "rescheduled" && (
-                    <div className="flex items-center gap-1.5 mt-2">
-                      <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted w-20 flex-shrink-0">{STRINGS[lang].rescheduledFromLabel}</span>
+                    )}
+                    {/* 票价：一次活动的票价，跟在日期那一行下面。
+                        格子只留短短一截，不占满整行。 */}
+                    <div className="flex items-center gap-1.5 mt-2 occ-price-row occ-price-cell">
+                      <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].priceLabel}</span>
                       <input
-                        value={form.rescheduledFrom}
-                        onChange={(e) => setForm({ ...form, rescheduledFrom: e.target.value })}
-                        placeholder={STRINGS[lang].rescheduledFromPh}
-                        className="flex-1 min-w-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                        value={form.occurrences[0]?.price ?? ""}
+                        onChange={(e) => updateOccurrence(0, { price: e.target.value || undefined })}
+                        placeholder={STRINGS[lang].pricePh}
+                        className="w-44 shrink-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
                       />
                     </div>
-                  )}
-                </div>
+                    </div>
+                    {/* 院线电影也可以是首映礼 / 见面会：这场本身
+                        就是首映 — 开关打开才露出 Cast 那一行，
+                        没开就不存，和电影节 / 影展的场次一样。
+                        观影团也是这里的一个开关，和首映互相独立
+                        （一场观影团也可以是首映）：打开才露出
+                        观影团组织那一行。 */}
+                    {form.category === "Film" && form.subType === "theatrical" && (
+                      <div className="flex items-center gap-1.5 flex-wrap mt-2 occ-toggle-row">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            form.occurrences[0]?.isPremiere
+                              ? updateOccurrence(0, { isPremiere: undefined, cast: undefined })
+                              : updateOccurrence(0, { isPremiere: true })
+                          }
+                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                        >
+                          {STRINGS[lang].premiereToggle}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            form.occurrences[0]?.isGroupViewing
+                              ? updateOccurrence(0, { isGroupViewing: undefined, organizer: undefined })
+                              : updateOccurrence(0, { isGroupViewing: true })
+                          }
+                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isGroupViewing ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                        >
+                          {STRINGS[lang].groupViewingToggle}
+                        </button>
+                        {form.occurrences[0]?.isPremiere && (
+                          <input
+                            value={form.occurrences[0]?.cast ?? ""}
+                            onChange={(e) => updateOccurrence(0, { cast: e.target.value || undefined })}
+                            placeholder={STRINGS[lang].castPh}
+                            className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                          />
+                        )}
+                        {form.occurrences[0]?.isGroupViewing && (
+                          <input
+                            value={form.occurrences[0]?.organizer ?? ""}
+                            onChange={(e) => updateOccurrence(0, { organizer: e.target.value || undefined })}
+                            placeholder={STRINGS[lang].organizerPh}
+                            className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                          />
+                        )}
+                      </div>
+                    )}
+                    {/* 影迷活动：活动形式二选一 — 首映礼 或 见面会，
+                        再点一下就取消；选了才露出 Cast 那一行，
+                        都不选就是一场普通的影迷活动，什么都不存。 */}
+                    {form.category === "Film" && form.subType === "fan" && (
+                      <div className="flex items-center gap-1.5 flex-wrap mt-2 occ-toggle-row">
+                        <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].eventFormLabel}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            form.occurrences[0]?.isPremiere
+                              ? updateOccurrence(0, { isPremiere: undefined, cast: undefined })
+                              : updateOccurrence(0, { isPremiere: true, isMeetup: undefined })
+                          }
+                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                        >
+                          {STRINGS[lang].premiere}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            form.occurrences[0]?.isMeetup
+                              ? updateOccurrence(0, { isMeetup: undefined, cast: undefined })
+                              : updateOccurrence(0, { isMeetup: true, isPremiere: undefined })
+                          }
+                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isMeetup ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                        >
+                          {STRINGS[lang].meetup}
+                        </button>
+                        {(form.occurrences[0]?.isPremiere || form.occurrences[0]?.isMeetup) && (
+                          <input
+                            value={form.occurrences[0]?.cast ?? ""}
+                            onChange={(e) => updateOccurrence(0, { cast: e.target.value || undefined })}
+                            placeholder={STRINGS[lang].castPh}
+                            className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                          />
+                        )}
+                      </div>
+                    )}
+                      </div>
+                      )}
                 {/* Cast：按制作写在活动上，不按场次 —— 巡演也
                     只有一个 cast。音乐剧 / 芭蕾 / 舞剧 / 歌剧 /
                     戏曲有这一项（CAST_SUB_TYPES）；话剧 / 现代舞 /
@@ -4927,7 +5021,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     场馆两栏。 */}
                 {/* 普通事件没有城市 / 场馆：它不是一场演出，
                     备注 / 标签 / 链接在下面照样有。 */}
-                {form.kind === "note" ? null : form.category === "Film" && form.kind === "once" ? null : form.category === "Film" ? (
+                {form.kind === "note" ? null : form.kind === "once" ? null : form.category === "Film" ? (
                   <div className="flex items-center py-2 gap-1.5">
                     <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted w-20 flex-shrink-0">{STRINGS[lang].cityLabel}</span>
                     <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder={STRINGS[lang].cityLabel} className="flex-1 min-w-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />

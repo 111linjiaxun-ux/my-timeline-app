@@ -41,13 +41,14 @@ import { setLang, useLang } from "../lib/i18n";
    桌面版 Home / Calendar 布局完全不动。
    ───────────────────────────────────────────────────────────── */
 
-type MobilePage = "month" | "all" | "year" | "pending" | "reminders";
+type MobilePage = "month" | "all" | "year" | "pending" | "quick" | "reminders";
 
 const PAGE_TITLES: Record<MobilePage, { zh: string; en: string }> = {
   month: { zh: "月历", en: "Calendar" },
   all: { zh: "全部活动", en: "All activities" },
   year: { zh: "全年", en: "Annual" },
   pending: { zh: "待定", en: "Pending" },
+  quick: { zh: "Quick · 待整理", en: "Quick · Inbox" },
   reminders: { zh: "提醒与笔记", en: "Reminders & notes" },
 };
 
@@ -82,6 +83,17 @@ export default function MobileApp() {
   const [sheetDay, setSheetDay] = useState<number | null>(null);
   const [filterCat, setFilterCat] = useState<string | null>(null);
   const [onlyNotAttended, setOnlyNotAttended] = useState(false);
+  /* + 选择小块与 Quick 极简表单 */
+  const [addMenuOpen, setAddMenuOpen] = useState(false);
+  const [quickDraft, setQuickDraft] = useState<{
+    id: string | null;
+    title: string;
+    hasDate: boolean;
+    date: string; // yyyy-mm-dd
+    roughTime: string;
+    notes: string;
+    link: string;
+  } | null>(null);
 
   /* 表单在隐藏的 Calendar 里保存后写回 localStorage；同标签页
      不触发 storage 事件，所以轮询原始字符串，变了就刷新。
@@ -116,6 +128,44 @@ export default function MobileApp() {
     if (page === "year") api.newAnnual();
     else if (page === "pending") api.newPending();
     else api.newToday();
+  };
+
+  const todayStr = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
+
+  const openQuickNew = () =>
+    setQuickDraft({ id: null, title: "", hasDate: true, date: todayStr, roughTime: "", notes: "", link: "" });
+
+  const openQuickEdit = (ev: CalendarEvent) => {
+    const occ = (ev.occurrences ?? [])[0];
+    const hasDate = occ?.year != null && occ?.month != null && occ?.day != null;
+    setSheetDay(null);
+    setQuickDraft({
+      id: ev.id,
+      title: ev.title,
+      hasDate,
+      date: hasDate ? `${occ!.year}-${pad2(occ!.month!)}-${pad2(occ!.day!)}` : todayStr,
+      roughTime: ev.roughTime ?? "",
+      notes: ev.notes ?? "",
+      link: ev.link ?? "",
+    });
+  };
+
+  const saveQuick = () => {
+    if (!quickDraft || !quickDraft.title.trim()) return;
+    const [y, m, d] = quickDraft.date.split("-").map(Number);
+    const ev: CalendarEvent = {
+      id: quickDraft.id ?? `quick-${Date.now().toString()}`,
+      title: quickDraft.title.trim(),
+      kind: "note",
+      quick: true,
+      occurrences:
+        quickDraft.hasDate && y && m && d ? [{ year: y, month: m, day: d }] : [],
+      roughTime: quickDraft.hasDate ? undefined : quickDraft.roughTime.trim() || undefined,
+      notes: quickDraft.notes.trim() || undefined,
+      link: quickDraft.link.trim() || undefined,
+    };
+    formApiRef.current?.saveQuick(ev);
+    setQuickDraft(null);
   };
 
   const shiftMonth = (delta: number) => {
@@ -171,6 +221,7 @@ export default function MobileApp() {
   const allRows = useMemo(() => {
     const rows: { ev: CalendarEvent; occ: Occurrence }[] = [];
     for (const ev of events) {
+      if (ev.quick) continue;
       if (filterCat && ev.category !== filterCat) continue;
       for (const occ of datedOccurrences(ev)) {
         if (!isOccurrenceHeld(ev, occ)) continue;
@@ -187,7 +238,22 @@ export default function MobileApp() {
     return rows;
   }, [events, filterCat, onlyNotAttended]);
 
-  const pendingEvents = useMemo(() => events.filter((e) => isPending(e)), [events]);
+  const pendingEvents = useMemo(
+    () => events.filter((e) => !e.quick && isPending(e)),
+    [events]
+  );
+
+  /* Quick 待整理：有日期的按日期在前，没日期的在后 */
+  const quickEvents = useMemo(() => {
+    const list = events.filter((e) => e.quick);
+    const key = (e: CalendarEvent) => {
+      const o = (e.occurrences ?? [])[0];
+      return o?.year != null && o?.month != null && o?.day != null
+        ? o.year * 10000 + o.month * 100 + o.day
+        : Number.MAX_SAFE_INTEGER;
+    };
+    return list.sort((a, b) => key(a) - key(b) || a.title.localeCompare(b.title));
+  }, [events]);
 
   /* ── 全年：年度活动按举办月份分组（无月份的放最后） ── */
   const annualGroups = useMemo(() => {
@@ -232,6 +298,7 @@ export default function MobileApp() {
     const byCat = new Map<string, number>();
     let total = 0;
     for (const ev of events) {
+      if (ev.quick) continue;
       for (const occ of ev.occurrences ?? []) {
         if (!isOccurrenceHeld(ev, occ)) continue;
         if (occ.year === viewYear && occ.month === viewMonth && occ.day != null) {
@@ -257,6 +324,7 @@ export default function MobileApp() {
     { id: "all", zh: "全部活动", en: "All activities" },
     { id: "year", zh: "全年", en: "Annual" },
     { id: "pending", zh: "待定", en: "Pending" },
+    { id: "quick", zh: "Quick · 待整理", en: "Quick · Inbox" },
     { id: "venues", zh: "场馆册", en: "Venues" },
     { id: "reminders", zh: "提醒与笔记", en: "Reminders & notes" },
   ];
@@ -274,7 +342,7 @@ export default function MobileApp() {
     <button
       key={`${ev.id}-${dateLabel}-${occ?.time ?? ""}-${occ?.film ?? ""}`}
       type="button"
-      onClick={() => openEdit(ev)}
+      onClick={() => (ev.quick ? openQuickEdit(ev) : openEdit(ev))}
       className={`flex w-full items-start gap-3 rounded-xl px-3.5 py-3 text-left shadow-soft active:bg-[#f7f7f8] ${
         attendedGray ? "bg-[#fafafa]" : "bg-white"
       }`}
@@ -296,7 +364,7 @@ export default function MobileApp() {
                 : "text-ink"
           }`}
         >
-          {ev.title}
+          {ev.quick ? `○ ${ev.title}` : ev.title}
         </span>
         <span
           className={`mt-0.5 line-clamp-2 font-mono text-[11px] leading-[15px] ${
@@ -306,7 +374,9 @@ export default function MobileApp() {
           {[
             dateLabel,
             occ?.time,
-            lang === "zh"
+            ev.quick
+              ? "Quick"
+              : lang === "zh"
               ? categoryDisplayLabel(ev.category ?? "Other")
               : (categoryEnglishLabel(
                   categories.find((c) => c.label === ev.category) ??
@@ -315,6 +385,7 @@ export default function MobileApp() {
             occ?.film,
             placeOf(ev, occ),
             occ?.hall,
+            occ?.format,
             occ?.price
               ? /^\d/.test(occ.price.trim())
                 ? `¥${occ.price.trim()}`
@@ -401,7 +472,7 @@ export default function MobileApp() {
         <button
           type="button"
           aria-label={lang === "zh" ? "新活动" : "New activity"}
-          onClick={openNew}
+          onClick={() => setAddMenuOpen(true)}
           className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-ink text-white active:opacity-85"
         >
           <Plus size={22} strokeWidth={2} />
@@ -478,7 +549,9 @@ export default function MobileApp() {
                               {cell.day}
                             </span>
                             <span className="truncate text-[9px] leading-none tracking-[0.08em] text-ink/45">
-                              {lang === "zh"
+                              {first.quick
+                                ? "○"
+                                : lang === "zh"
                                 ? categoryDisplayLabel(first.category ?? "Other")
                                 : (categoryEnglishLabel(
                                     categories.find((c) => c.label === first.category) ??
@@ -705,6 +778,75 @@ export default function MobileApp() {
           </section>
         )}
 
+        {page === "quick" && (
+          <section className="flex min-h-0 flex-1 flex-col">
+            <p className="shrink-0 px-1 pb-2 text-[12px] leading-relaxed text-muted">
+              {lang === "zh"
+                ? "随手记下来的，不归类。想好了点「转正式」补成正式活动。"
+                : "Jotted down, uncategorised. Tap Convert when ready to make it a real activity."}
+            </p>
+            <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pb-1">
+              {quickEvents.length === 0 ? (
+                <p className="pt-10 text-center font-mono text-xs text-muted">
+                  {lang === "zh" ? "暂无 Quick 记录" : "No quick notes yet"}
+                </p>
+              ) : (
+                quickEvents.map((ev) => {
+                  const occ = (ev.occurrences ?? [])[0];
+                  const dateLabel =
+                    occ?.year != null && occ?.month != null && occ?.day != null
+                      ? `${occ.year}.${pad2(occ.month)}.${pad2(occ.day)}`
+                      : ev.roughTime || (lang === "zh" ? "日期待定" : "Date TBC");
+                  return (
+                    <div
+                      key={ev.id}
+                      className="rounded-xl border border-dashed border-ink/30 bg-white px-3.5 py-3 shadow-soft"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => openQuickEdit(ev)}
+                        className="block w-full text-left"
+                      >
+                        <span className="block truncate text-[15px] leading-snug text-ink">
+                          ○ {ev.title}
+                        </span>
+                        <span className="mt-0.5 line-clamp-2 font-mono text-[11px] leading-[15px] text-muted">
+                          {[dateLabel, ev.notes, ev.link].filter(Boolean).join(" · ")}
+                        </span>
+                      </button>
+                      <div className="mt-2.5 flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => formApiRef.current?.convertQuick(ev)}
+                          className="rounded-full bg-ink px-3.5 py-1.5 text-[12px] text-white active:opacity-85"
+                        >
+                          {lang === "zh" ? "转正式活动" : "Convert"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                lang === "zh"
+                                  ? `删除这条 Quick 记录？\n「${ev.title}」`
+                                  : `Delete this quick note?\n"${ev.title}"`
+                              )
+                            )
+                              formApiRef.current?.deleteEventById(ev.id);
+                          }}
+                          className="rounded-full bg-[#f4f4f6] px-3.5 py-1.5 text-[12px] text-muted active:bg-[#ececf0]"
+                        >
+                          {lang === "zh" ? "删除" : "Delete"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        )}
+
         {page === "reminders" && (
           <section className="min-h-0 flex-1 space-y-3 overflow-y-auto pb-1">
             <Reminders lang={lang} />
@@ -712,6 +854,176 @@ export default function MobileApp() {
           </section>
         )}
       </main>
+
+      {/* ── + 选择小块：Quick 记录 / 正式活动 ── */}
+      {addMenuOpen && (
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-black/30"
+            onClick={() => setAddMenuOpen(false)}
+            aria-hidden
+          />
+          <div
+            className="fixed inset-x-0 bottom-0 z-30 rounded-t-3xl bg-paper px-4 pt-3 shadow-card"
+            style={{ paddingBottom: "max(env(safe-area-inset-bottom), 16px)" }}
+          >
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-ink/15" aria-hidden />
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAddMenuOpen(false);
+                  openQuickNew();
+                }}
+                className="block w-full rounded-2xl border border-dashed border-ink/35 bg-white px-4 py-3.5 text-left shadow-soft active:bg-[#f7f7f8]"
+              >
+                <span className="block text-[16px] text-ink">
+                  ○ {lang === "zh" ? "Quick 记录" : "Quick note"}
+                </span>
+                <span className="mt-0.5 block text-[12px] text-muted">
+                  {lang === "zh"
+                    ? "随手记一下，不归类，之后可转正式"
+                    : "Jot it down, uncategorised, convert later"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAddMenuOpen(false);
+                  openNew();
+                }}
+                className="block w-full rounded-2xl bg-white px-4 py-3.5 text-left shadow-soft active:bg-[#f7f7f8]"
+              >
+                <span className="block text-[16px] text-ink">
+                  {lang === "zh" ? "添加正式活动" : "Add activity"}
+                </span>
+                <span className="mt-0.5 block text-[12px] text-muted">
+                  {lang === "zh"
+                    ? "选分类、填时间地点，走完整表单"
+                    : "Category, time and place, the full form"}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddMenuOpen(false)}
+                className="block w-full rounded-2xl py-3 text-center text-[15px] text-muted active:bg-[#f0f0f3]"
+              >
+                {lang === "zh" ? "取消" : "Cancel"}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ── Quick 极简表单 ── */}
+      {quickDraft && (
+        <>
+          <div
+            className="fixed inset-0 z-30 bg-black/30"
+            onClick={() => setQuickDraft(null)}
+            aria-hidden
+          />
+          <div
+            className="fixed inset-x-0 bottom-0 z-30 rounded-t-3xl bg-paper px-4 pt-3 shadow-card"
+            style={{ paddingBottom: "max(env(safe-area-inset-bottom), 16px)" }}
+          >
+            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-ink/15" aria-hidden />
+            <h2 className="font-mobile-title text-[19px] text-ink">
+              ○ {lang === "zh" ? "Quick 记录" : "Quick note"}
+            </h2>
+            <input
+              autoFocus
+              value={quickDraft.title}
+              onChange={(e) => setQuickDraft({ ...quickDraft, title: e.target.value })}
+              placeholder={
+                lang === "zh" ? "记什么？新专发布 / 电影上映…" : "What is it? Album drop / film release…"
+              }
+              className="mt-3 w-full rounded-xl border border-ink/15 bg-white px-3.5 py-3 text-[16px] text-ink outline-none placeholder:text-muted"
+            />
+            <div className="mt-3 flex gap-1.5">
+              {(
+                [
+                  { has: true, zh: "有日期", en: "Date" },
+                  { has: false, zh: "大概时间 / 待定", en: "Rough / TBC" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={String(opt.has)}
+                  type="button"
+                  aria-pressed={quickDraft.hasDate === opt.has}
+                  onClick={() => setQuickDraft({ ...quickDraft, hasDate: opt.has })}
+                  className={`rounded-full px-3.5 py-2 text-[13px] ${
+                    quickDraft.hasDate === opt.has
+                      ? "bg-ink text-white"
+                      : "bg-white text-muted shadow-soft"
+                  }`}
+                >
+                  {lang === "zh" ? opt.zh : opt.en}
+                </button>
+              ))}
+            </div>
+            {quickDraft.hasDate ? (
+              <input
+                type="date"
+                value={quickDraft.date}
+                onChange={(e) => setQuickDraft({ ...quickDraft, date: e.target.value })}
+                className="mt-2.5 w-full rounded-xl border border-ink/15 bg-white px-3.5 py-3 text-[16px] text-ink outline-none"
+              />
+            ) : (
+              <input
+                value={quickDraft.roughTime}
+                onChange={(e) => setQuickDraft({ ...quickDraft, roughTime: e.target.value })}
+                placeholder={lang === "zh" ? "例如 2027年4月 / 明年春天" : "e.g. April 2027"}
+                className="mt-2.5 w-full rounded-xl border border-ink/15 bg-white px-3.5 py-3 text-[16px] text-ink outline-none placeholder:text-muted"
+              />
+            )}
+            <textarea
+              value={quickDraft.notes}
+              onChange={(e) => setQuickDraft({ ...quickDraft, notes: e.target.value })}
+              placeholder={lang === "zh" ? "备注（可选）" : "Notes (optional)"}
+              rows={2}
+              className="mt-2.5 w-full resize-none rounded-xl border border-ink/15 bg-white px-3.5 py-3 text-[16px] text-ink outline-none placeholder:text-muted"
+            />
+            <input
+              value={quickDraft.link}
+              onChange={(e) => setQuickDraft({ ...quickDraft, link: e.target.value })}
+              placeholder={lang === "zh" ? "链接（可选，贴社交媒体链接）" : "Link (optional)"}
+              inputMode="url"
+              className="mt-2.5 w-full rounded-xl border border-ink/15 bg-white px-3.5 py-3 text-[16px] text-ink outline-none placeholder:text-muted"
+            />
+            <div className="mt-4 flex items-center gap-2">
+              {quickDraft.id && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ev = events.find((e) => e.id === quickDraft.id);
+                    setQuickDraft(null);
+                    if (ev) formApiRef.current?.convertQuick(ev);
+                  }}
+                  className="rounded-full bg-white px-4 py-3 text-[14px] text-ink shadow-soft active:bg-[#f7f7f8]"
+                >
+                  {lang === "zh" ? "转正式活动" : "Convert"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setQuickDraft(null)}
+                className="ml-auto rounded-full px-4 py-3 text-[15px] text-muted active:bg-[#f0f0f3]"
+              >
+                {lang === "zh" ? "取消" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                disabled={!quickDraft.title.trim()}
+                onClick={saveQuick}
+                className="rounded-full bg-ink px-6 py-3 text-[15px] text-white active:opacity-85 disabled:opacity-35"
+              >
+                {lang === "zh" ? "保存" : "Save"}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* ── 当天活动 bottom sheet ── */}
       {sheetDay !== null && page === "month" && (
@@ -806,6 +1118,11 @@ export default function MobileApp() {
                     <span className="font-mobile-title text-[19px] text-ink">
                       {item[lang]}
                     </span>
+                    {item.id === "quick" && quickEvents.length > 0 && (
+                      <span className="rounded-full border border-dashed border-ink/40 px-2 py-0.5 font-mono text-[11px] text-ink">
+                        {quickEvents.length}
+                      </span>
+                    )}
                     {item.id === "pending" && pendingEvents.length > 0 && (
                       <span className="rounded-full bg-[#e6cfd5] px-2 py-0.5 font-mono text-[11px] text-ink">
                         {pendingEvents.length}

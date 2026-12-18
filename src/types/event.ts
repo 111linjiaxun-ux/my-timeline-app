@@ -304,6 +304,8 @@ export interface Occurrence {
   film?: string;
   cinema?: string;
   hall?: string;
+  /** Film only: screening format （规格， e.g. IMAX / 杜比影院 / CINITY). */
+  format?: string;
   /** Premiere / meet-and-greet screening: the cast is present.
    *  Only set on film rows （院线电影 / 影展 / 电影节的场次，
    *  或影迷活动的 活动形式）. 首映礼 and 见面会 are mutually
@@ -370,6 +372,12 @@ export interface CalendarEvent {
   id: string;
   title: string;
   kind: EventKind;
+  /** Quick 记录（手机版随手记）：刷社交媒体时先记下来，
+   *  不归类、只是提醒自己，之后可转成正式活动。存为
+   *  kind "note" + quick true：桌面日历照常以虚线 pill
+   *  显示，旧数据/旧备份没有这一项 = 不是 quick。
+   *  转正式时清掉这一项（见 Calendar 的 convertQuick）。 */
+  quick?: boolean;
   /** Sub-type inside the big category — the single source of
    *  truth for the small kind (Film: theatrical / fan /
    *  exhibition / festival; Performance: musical / drama;

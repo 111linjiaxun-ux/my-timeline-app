@@ -947,21 +947,21 @@
   }
 }
 
-/* ── 手机版字体（2026-12-17 用户在真实预览中选定 F）──
-   中文标题：思源宋体 Noto Serif SC 600（Google Fonts 加载，
-   见 index.html）；数字/英文：Italiana 细长衬线。字体栈
-   顺序让拉丁字符走 Italiana、中文自动落思源宋体，再不行
-   落系统宋体 Songti SC，加载失败不白屏。字距 0.08em
-   与预览一致。只作用于手机版类名，桌面版字体不动。 */
+/* ── 手机版字体（2026-12-18 用户在真实预览中选定 B）──
+   中文标题：苹方细体 PingFang SC 300 + 大字距 0.24em，
+   更现代（替换思源宋体，iPhone 自带、无需加载）；
+   数字/英文：Italiana 细长衬线不变。字体栈顺序让拉丁
+   字符走 Italiana、中文落苹方。只作用于手机版类名，
+   桌面版字体不动。 */
 .font-mobile-title {
-  font-family: "Italiana", "Noto Serif SC", "Songti SC", "STSong",
-    serif;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-family: "Italiana", "PingFang SC", -apple-system,
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-weight: 300;
+  letter-spacing: 0.24em;
 }
 .font-mobile-num {
-  font-family: "Italiana", "Noto Serif SC", "Songti SC", "STSong",
-    serif;
+  font-family: "Italiana", "PingFang SC", -apple-system,
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   font-weight: 400;
   letter-spacing: 0.04em;
 }
@@ -1015,12 +1015,15 @@
     width: min(320px, calc(100vw - 48px));
     max-width: calc(100vw - 48px);
   }
-  /* 表单标题（活动名）在手机上也用柔和衬线 */
+  /* 表单标题（活动名）在手机上同样现代：苹方细体，
+     活动名长短不一，字距比固定标题略收 */
   .tag-form .font-script,
   .tag-form .title-serif {
-    font-family: "Playfair Display", "Songti SC", "Noto Serif SC", serif;
+    font-family: "Italiana", "PingFang SC", -apple-system,
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     font-style: normal;
-    letter-spacing: 0.03em;
+    font-weight: 300;
+    letter-spacing: 0.12em;
   }
 }
 
@@ -1030,12 +1033,12 @@
    语言（primary 跟随语言切换，secondary 英文小字隐藏）。
    桌面版 chips 布局不变。 */
 @media (max-width: 767px) {
-  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center) {
+  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center):not(.occ-date-row):not(.occ-place-row):not(.occ-toggle-row) {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
-  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center) > button {
+  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center):not(.occ-date-row):not(.occ-place-row):not(.occ-toggle-row) > button {
     width: 100%;
     min-height: 42px;
     display: flex;
@@ -1049,7 +1052,7 @@
     word-break: break-word;
   }
   /* 胶囊里的第二语言小字（FILM / PERFORMANCE 等）手机下省略 */
-  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center) > button > span.font-mono {
+  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center):not(.occ-date-row):not(.occ-place-row):not(.occ-toggle-row) > button > span.font-mono {
     display: none;
   }
 }
@@ -1095,12 +1098,12 @@
     padding: 0 56px;
   }
   .venue-title {
-    font-family: "Italiana", "Noto Serif SC", "Songti SC", "STSong",
-      serif;
+    font-family: "Italiana", "PingFang SC", -apple-system,
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
     font-style: normal;
-    font-weight: 600;
+    font-weight: 300;
     font-size: 26px;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.24em;
   }
   .venue-stats-long {
     display: none;
@@ -1219,13 +1222,13 @@
   .tag-form .occ-date-row {
     display: grid !important;
     flex-wrap: nowrap !important;
-    grid-template-columns: 48px 76px 72px minmax(64px, 1fr) 24px;
+    grid-template-columns: 40px 44px 68px 64px minmax(56px, 1fr) 24px !important;
     gap: 6px;
     align-items: center;
   }
   /* 普通事件无 ×：四列占满整行 */
   .tag-form .occ-note-date-row {
-    grid-template-columns: 48px 76px 72px minmax(64px, 1fr);
+    grid-template-columns: 40px 44px 68px 64px minmax(56px, 1fr) !important;
   }
   .tag-form .occ-date-row > input,
   .tag-form .occ-date-row > select {
@@ -1245,15 +1248,22 @@
   }
   /* 展期结束行：标签 + 日 + 月 + 提示 */
   .tag-form .occ-end-row {
-    grid-template-columns: auto 56px 88px minmax(0, 1fr);
+    grid-template-columns: 40px 44px 68px minmax(0, 1fr) !important;
   }
   /* 城市 / 搜索影院 / 电影厅：三框等宽 */
   .tag-form .occ-place-row {
     display: grid !important;
     flex-wrap: nowrap !important;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 8px;
+    grid-template-columns: 40px 72px minmax(0, 1fr) 64px 56px !important;
+    gap: 6px;
     align-items: center;
+  }
+  .tag-form .occ-place-row-venue {
+    grid-template-columns: 40px 76px minmax(0, 1fr) !important;
+  }
+  .tag-form .occ-place-row > input {
+    padding-left: 6px;
+    padding-right: 6px;
   }
   .tag-form .occ-place-row > input,
   .tag-form .occ-place-row .venue-search,
@@ -1329,5 +1339,25 @@
   .tag-form .tag-rule {
     margin-top: 14px;
     padding-top: 12px;
+  }
+}
+
+/* ── 手机表单行标签（时间：/ 地点：）：桌面隐藏，手机统一
+   40px 标签列对齐。 ── */
+.occ-row-label { display: none; }
+@media (max-width: 767px) {
+  .tag-form .occ-row-label {
+    display: block;
+    width: 40px;
+    font-size: 13px;
+    color: #5d646e;
+    white-space: nowrap;
+  }
+  /* 具体信息组：导演+票价一行，开关一行，组织者/Cast 展开整行 */
+  .tag-form .occ-meta-wrap .occ-director-price-row {
+    grid-template-columns: minmax(0, 1fr) 104px;
+  }
+  .tag-form .occ-meta-wrap .occ-toggle-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
