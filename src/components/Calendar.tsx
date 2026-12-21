@@ -270,6 +270,13 @@ type FormState = {
    *  custom categories are plain strings. */
   category: string;
   kind: "" | EventKind;
+  /** 入口意图（v17）：从全年页添加 = "annual"（kind 锁定
+   *  yearly，选大类 / 小类不许改回单次）；从待定页添加 =
+   *  "pending"（无具体日期、roughTime 为主，选小类不许变
+   *  成有日期）；"" = 普通入口。编辑已有全年 / 待定活动时
+   *  按活动本身推导，表单呈现对应形态。只活在表单里，
+   *  不存进活动（全年靠 kind=yearly、待定靠无日期落位）。 */
+  intent: "" | "annual" | "pending";
   /** Sub-type inside the big category: Film = theatrical /
    *  fan / exhibition / festival / premiere; Live = concert /
    *  musical / drama; Sports / Other = undefined. */
@@ -319,6 +326,7 @@ const emptyForm = (): FormState => ({
   title: "",
   category: "",
   kind: "",
+  intent: "",
   attendance: "going",
   attended: false,
   attendedYears: [],
@@ -766,7 +774,12 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   // 影片）出现。时间块保存一次后，具体信息出现。
   // 已有活动不走阶段，全部显示。
   const isNewEvent = !editing?.id;
-  const kindChosen = !!(form.category && form.kind);
+  // 全年 / 待定意图预设了 kind，选完大类 kind 就有了；但
+  // Film / 表演 / 工作坊还要选小类才算类型选完，时间块等
+  // 小类选完再出现（普通入口 kind 本来就等小类，不受影响）。
+  const needsSubType =
+    form.category === "Film" || form.category === "Performance" || form.category === "Workshop";
+  const kindChosen = !!(form.category && form.kind && (!needsSubType || form.subType));
   const showTypeSection = !isNewEvent || titleSaved;
   const showTimeSection = kindChosen && (!isNewEvent || titleSaved);
   const showDetailsSection = kindChosen && (!isNewEvent || detailsUnlocked);
@@ -1325,7 +1338,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   /** 页顶 "+ 新活动" 在全年时调用：每年，月份多选预填当前看的月份，参加。 */
   const openNewAnnual = () => {
     setEditing({ id: "", title: "", kind: "yearly", occurrences: [], attendance: "going" });
-    setForm({ ...emptyForm(), kind: "yearly", recurrence: [month + 1], attendance: "going" });
+    setForm({ ...emptyForm(), kind: "yearly", intent: "annual", recurrence: [month + 1], attendance: "going" });
     setNewOcc(emptyDraft(month + 1, year));
     setSaveError("");
     setTagInput("");
@@ -1395,7 +1408,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
    *  在待定里。editing 的 kind 只是个占位，从没被保存过。 */
   const openNewPending = () => {
     setEditing({ id: "", title: "", kind: "multi", occurrences: [], attendance: "follow" });
-    setForm({ ...emptyForm(), kind: "", attendance: "follow" });
+    setForm({ ...emptyForm(), kind: "", intent: "pending", attendance: "follow" });
     setNewOcc(emptyDraft(month + 1, year));
     setSaveError("");
     setTagInput("");
@@ -1414,6 +1427,9 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       title: ev.title,
       category: resolvedCat,
       kind: ev.kind,
+      // 已有活动按本身形态呈现：全年 = yearly，待定 = 无
+      // 具体日期（quick 不算，它走 Quick 编辑器）。
+      intent: ev.kind === "yearly" ? "annual" : !ev.quick && isPending(ev) ? "pending" : "",
       // A sub-type survives only when it belongs to the
       // resolved big category (Film / Performance / Workshop
       // have sub-types; a stale or foreign one is dropped).
@@ -1629,6 +1645,21 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     form.category === "Film" &&
     form.kind === "once" &&
     (form.subType === "theatrical" || form.subType === "fan");
+  // ── 入口意图锁定（v17）────────────────────────────
+  // 全年页添加：kind 永远 yearly，小类只决定味道（全年+
+  // 影迷 = 每年影迷活动，月份 chips + 逐年日期照常）。
+  // 待定页添加：kind 按小类映射但永不 yearly / note，且
+  // 保存时剥掉一切具体日期，只留 roughTime + 地点。
+  const intentKind = (subKind?: EventKind): "" | EventKind =>
+    form.intent === "annual"
+      ? "yearly"
+      : form.intent === "pending"
+        ? subKind === "once"
+          ? "once"
+          : "multi"
+        : subKind ?? "";
+  const categoryNeedsSubType = (cat: string) =>
+    cat === "Film" || cat === "Performance" || cat === "Workshop";
   const updateSharedFilmField = (patch: Partial<Occurrence>) => {
     setForm((f) => {
       const rows = f.occurrences.length > 0 ? f.occurrences : [{} as Occurrence];
@@ -2117,7 +2148,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     if (!name) return;
     const existing = categoryList.find((c) => c.label.toLowerCase() === name.toLowerCase());
     if (existing) {
-      setForm({ ...form, category: existing.label, kind: "", subType: undefined });
+      setForm({ ...form, category: existing.label, kind: intentKind(), subType: undefined });
       setNewCatName("");
       setNewCatEn("");
       setShowNewCat(false);
@@ -2137,7 +2168,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     const next = [...categoryList, item];
     saveCategoryList(next);
     setCategoryList(next);
-    setForm({ ...form, category: name, kind: "", subType: undefined });
+    setForm({ ...form, category: name, kind: intentKind(), subType: undefined });
     setNewCatName("");
     setNewCatEn("");
     setShowNewCat(false);
@@ -2332,7 +2363,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     }
     // 先建后填：巡演（Live / 表演）和影展只填个名字就能保存，没场次 /
     // 没影片时先在待定里；其他多场新建时至少要有一场。
-    if (form.kind === "multi" && !editing.id && form.category !== "Live" && form.category !== "Performance" && form.category !== "Film" && dated.length < 1) {
+    if (form.kind === "multi" && form.intent !== "pending" && !editing.id && form.category !== "Live" && form.category !== "Performance" && form.category !== "Film" && dated.length < 1) {
       setSaveError(STRINGS[lang].errMultiEmpty);
       routeToSection("time");
       return;
@@ -2356,7 +2387,16 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     // kind never clears the form while editing — only the save
     // resolves a real conflict （一次 / 普通事件 keeps the first dated row).
     let occurrences: Occurrence[] = [];
-    if (form.kind === "once") {
+    if (form.intent === "pending") {
+      // 待定锁定：剥掉一切具体日期，只留地点 / 片名等信息行；
+      // 保存后无 dated occurrence，自然落待定页、不进月历格。
+      occurrences = effectiveOccurrences
+        .map((o) => {
+          const { day, month: _m, year: _y, endDay, endMonth, ...rest } = o;
+          return rest;
+        })
+        .filter((o) => Object.values(o).some((v) => v !== undefined && v !== ""));
+    } else if (form.kind === "once") {
       // 单次：有完整日期才存这一行；传闻（只有年月或没日期）
       // 不存 occurrence，活动落在待定页，大致时间记在
       // roughTime 里（见 savedRoughTime）。展览的展期
@@ -2429,7 +2469,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     // 年月、没填日时，按所选年月生成（"2027年4月"）。定了
     // 具体日期就不再需要它。
     const savedRoughTime =
-      dated.length > 0
+      dated.length > 0 && form.intent !== "pending"
         ? undefined
         : form.roughTime.trim() ||
           (form.kind === "once" ? roughTimeFromPartialOnce(form.occurrences[0]) : "") ||
@@ -2437,7 +2477,15 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
 
     const data: Omit<CalendarEvent, "id"> = {
       title: form.title.trim(),
-      kind: form.kind,
+      // 意图锁定落位：全年存 yearly，待定永不 yearly / note。
+      kind:
+        form.intent === "annual"
+          ? "yearly"
+          : form.intent === "pending"
+            ? form.kind === "once"
+              ? "once"
+              : "multi"
+            : form.kind,
       // 小类就是 subType — but only on a big category that
       // HAS sub-types (Film / Performance / Workshop), only
       // when it belongs to that category, and never on a
@@ -2677,8 +2725,16 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     if (form.subType) {
       rows.push({ label: STRINGS[lang].subTypeLabel, value: subTypeChip(form.subType, lang).primary });
     }
-    if (form.kind && form.category !== "Film") {
-      rows.push({ label: STRINGS[lang].kindLabel, value: kindChip(form.kind, form.category, lang).primary });
+    if (form.kind && (form.category !== "Film" || form.intent)) {
+      rows.push({
+        label: STRINGS[lang].kindLabel,
+        value:
+          form.intent === "annual"
+            ? STRINGS[lang].annualActivityLabel
+            : form.intent === "pending"
+              ? STRINGS[lang].pendingActivityLabel
+              : kindChip(form.kind, form.category, lang).primary,
+      });
     }
     return rows;
   };
@@ -2689,6 +2745,14 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       去过的年份前面打勾，最后一年单列一行）；没定日期时
       字段名写“待定”、值写大致时间。普通事件就一行日期。 */
   const timeRows = (): { label: string; value: ReactNode }[] => {
+    if (form.intent === "pending") {
+      const place = [form.city || form.occurrences[0]?.city, form.occurrences[0]?.cinema || form.venue]
+        .map((x) => x?.trim()).filter(Boolean).join(" · ");
+      return [
+        { label: STRINGS[lang].pendingLabel, value: form.roughTime.trim() || STRINGS[lang].pendingNoDateState },
+        ...(place ? [{ label: STRINGS[lang].placeLabel, value: place }] : []),
+      ];
+    }
     if (!form.kind) return [];
     if (form.kind === "note") {
       const o = form.occurrences[0];
@@ -3961,11 +4025,19 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
             </div>
             <div className="tag-perf" aria-hidden />
             <div className="mt-3 flex items-center justify-between gap-3">
-              <p className="tag-section-label min-w-0 truncate">
+              <p className="tag-section-label min-w-0 truncate flex items-center gap-2">
+                {form.intent && (
+                  <span className={form.intent === "annual" ? "intent-chip intent-chip-annual" : "intent-chip intent-chip-pending"}>
+                    {form.intent === "annual" ? STRINGS[lang].annualActivityLabel : STRINGS[lang].pendingActivityLabel}
+                    <span className="intent-chip-en">{form.intent === "annual" ? "ANNUAL" : "PENDING"}</span>
+                  </span>
+                )}
+                <span className="truncate">
                 {editing.id ? STRINGS[lang].editEvent : STRINGS[lang].newEvent}
                 {(form.kind === "once" || form.kind === "note") && form.occurrences[0]?.day != null && form.occurrences[0]?.month != null
                   ? ` · ${occurrenceDateLabelLang(form.occurrences[0], lang)}`
                   : ""}
+                </span>
               </p>
               {/* 已参加开关（非年度活动）:放在标题行最右边，
                   表单打开就看得见，不用展开任何一步。点一下
@@ -4075,7 +4147,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                             // 大类走的，绝不能留一个别的大类的小
                             // 类在那儿（原来的日期不丢）。选完大类，
                             // 小类 / 种类的小圆片就出现在下面。
-                            setForm({ ...form, category: item.label, kind: "", subType: undefined });
+                            // 意图锁定：全年换大类 kind 仍 yearly，
+                            // 待定仍无日期 kind，不被大类重置。
+                            setForm({ ...form, category: item.label, kind: intentKind(), subType: undefined });
+                            if (form.intent && !categoryNeedsSubType(item.label) && item.label !== "Exhibition") openSection("time");
                           }}
                           className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.category === item.label ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
                         >
@@ -4142,7 +4217,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                             <button
                               key={opt.subType}
                               type="button"
-                              onClick={() => { setForm({ ...form, subType: opt.subType, kind: opt.kind }); openSection("time"); }}
+                              onClick={() => { setForm({ ...form, subType: opt.subType, kind: intentKind(opt.kind) }); openSection("time"); }}
                               className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.subType === opt.subType ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
                             >
                               {chip.primary}{" "}
@@ -4154,7 +4229,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               哪个小类的日子：不设小类，只记个日期
                               （+ 可选的时间），没有城市 / 场馆 /
                               票价。 */}
-                          {(() => {
+                          {!form.intent && (() => {
                             const chip = kindChip("note", form.category, lang);
                             return (
                               <button
@@ -4180,7 +4255,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               <button
                                 key={s}
                                 type="button"
-                                onClick={() => setForm({ ...form, subType: s })}
+                                onClick={() => { setForm({ ...form, subType: s, kind: form.intent ? intentKind() : form.kind }); if (form.intent) openSection("time"); }}
                                 className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.subType === s ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
                               >
                                 {chip.primary}{" "}
@@ -4189,7 +4264,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               );
                             })}
                           </div>
-                          {form.subType && (
+                          {form.subType && !form.intent && (
                             <>
                             {typeGroupHead(STRINGS[lang].kindLabel, "KIND")}
                             <div className="flex flex-wrap gap-1.5">
@@ -4225,7 +4300,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               <button
                                 key={s}
                                 type="button"
-                                onClick={() => setForm({ ...form, subType: s })}
+                                onClick={() => { setForm({ ...form, subType: s, kind: form.intent ? intentKind() : form.kind }); if (form.intent) openSection("time"); }}
                                 className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.subType === s ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
                               >
                                 {chip.primary}{" "}
@@ -4234,7 +4309,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               );
                             })}
                           </div>
-                          {form.subType && (
+                          {form.subType && !form.intent && (
                             <>
                             {typeGroupHead(STRINGS[lang].kindLabel, "KIND")}
                             <div className="flex flex-wrap gap-1.5">
@@ -4273,7 +4348,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               <button
                                 key={s}
                                 type="button"
-                                onClick={() => setForm({ ...form, subType: form.subType === s ? undefined : s })}
+                                onClick={() => { setForm({ ...form, subType: form.subType === s ? undefined : s, kind: form.intent ? intentKind() : form.kind }); if (form.intent) openSection("time"); }}
                                 className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.subType === s ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
                               >
                                 {chip.primary}{" "}
@@ -4282,6 +4357,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               );
                             })}
                           </div>
+                          {!form.intent && (<>
                           {typeGroupHead(STRINGS[lang].kindLabel, "KIND")}
                           <div className="flex flex-wrap gap-1.5">
                             {KIND_OPTIONS_BY_CATEGORY.Exhibition.map((k) => {
@@ -4299,8 +4375,9 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               );
                             })}
                           </div>
+                          </>)}
                         </>
-                      ) : (
+                      ) : !form.intent ? (
                         <>
                           {typeGroupHead(STRINGS[lang].kindLabel, "KIND")}
                         <div className="flex flex-wrap gap-1.5">
@@ -4320,6 +4397,12 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                           })}
                         </div>
                         </>
+                      ) : null}
+                      {/* 意图锁定说明：种类已由入口定死，不再选。 */}
+                      {form.intent && form.category && (
+                        <p className="text-[11px] text-muted mt-2.5 leading-relaxed">
+                          {form.intent === "annual" ? STRINGS[lang].annualIntentHint : STRINGS[lang].pendingIntentHint}
+                        </p>
                       )}
                       </div>
                     )}
@@ -4340,7 +4423,75 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                 {editingSection === "time" ? (
                   <div>
                     {sectionHead("time")}
-                    {form.kind === "once" && (
+                    {form.intent === "pending" && (
+                      <div className="py-2">
+                        {/* 待定形态：大概时间为主，没有具体日期行。 */}
+                        <div className="pending-rough-row flex items-center gap-1.5 mt-2">
+                          <span className="occ-row-label pending-rough-label">{STRINGS[lang].roughTimeMainLabel}：</span>
+                          <input
+                            value={form.roughTime}
+                            onChange={(e) => setForm({ ...form, roughTime: e.target.value })}
+                            placeholder={STRINGS[lang].roughTimeMainPh}
+                            className="flex-1 min-w-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                          />
+                        </div>
+                        <p className="text-[11px] text-muted mt-1.5 leading-relaxed">
+                          {STRINGS[lang].pendingNoDateState} · {STRINGS[lang].pendingPlaceHint}
+                        </p>
+                        <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-place-row occ-place-row-venue">
+                          <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
+                          <input
+                            value={form.city}
+                            onChange={(e) => setForm({ ...form, city: e.target.value })}
+                            placeholder={STRINGS[lang].cityPh}
+                            className="flex-1 min-w-[64px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                          />
+                          {form.category === "Film" ? (
+                            <VenueSearch
+                              value={form.occurrences[0]?.cinema ?? ""}
+                              onChange={(v) => updateOccurrence(0, { cinema: v || undefined })}
+                              onPick={(option) => {
+                                updateOccurrence(0, { cinema: option.name, city: option.city || undefined });
+                                if (option.city && !form.city.trim()) setForm({ ...form, city: option.city });
+                              }}
+                              options={venueSearch.cinema}
+                              city={form.city}
+                              kind="cinema"
+                              placeholder={form.subType === "fan" ? STRINGS[lang].venueSearchCinemaOrVenuePh : STRINGS[lang].venueSearchCinemaPh}
+                              className="flex-1 min-w-[100px]"
+                              inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                              onDeleteLibrary={deleteVenueSearchLibrary}
+                              onSaveOnline={saveOnlineVenueToLibrary}
+                            />
+                          ) : (
+                            <VenueSearch
+                              value={form.venue}
+                              onChange={(v) => setForm({ ...form, venue: v })}
+                              onPick={pickEventVenue}
+                              options={venueOptionsFor(form.category, form.subType)}
+                              city={form.city}
+                              kind="venue"
+                              placeholder={STRINGS[lang].venueSearchVenuePh}
+                              className="flex-1 min-w-[100px]"
+                              inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                              onDeleteLibrary={deleteVenueSearchLibrary}
+                              onSaveOnline={saveOnlineVenueToLibrary}
+                            />
+                          )}
+                        </div>
+                        {editing.id && (
+                          <button
+                            type="button"
+                            onClick={() => setForm({ ...form, intent: "" })}
+                            className="mt-2.5 text-xs text-ink underline underline-offset-4 decoration-ink/40"
+                          >
+                            {STRINGS[lang].setDateNow}
+                          </button>
+                        )}
+                        {errEl}
+                      </div>
+                    )}
+                    {form.intent !== "pending" && form.kind === "once" && (
                       <div className="py-2">
                     {filmOnceForm ? (
                       <>
@@ -4636,7 +4787,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     {/* 普通事件的时间：就一行 — 日期（必填）+ 时间
                         （可选）。没有城市 / 电影院 / 票价那些：上映
                         日、回归日、新歌发布，本来就不是一场演出。 */}
-                    {form.kind === "note" && (
+                    {form.intent !== "pending" && form.kind === "note" && (
                       <div className="py-2">
                     <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-date-row occ-note-date-row">
                       <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
@@ -4916,7 +5067,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                       {errEl}
                       </div>
                     )}
-                    {form.kind === "multi" && (
+                    {form.intent !== "pending" && form.kind === "multi" && (
                       <div className="pb-3">
                     {form.occurrences.length > 0 && (
                       <div className="mt-2 space-y-1">
@@ -5090,7 +5241,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                 <div className="choice-group">
                   <span className="choice-group-label">{STRINGS[lang].statusLabel}</span>
                   <div className="choice-row">
-                    {STATUS_OPTIONS.map((o) => (
+                    {STATUS_OPTIONS.filter((o) => form.intent !== "pending" || o.id !== "rescheduled").map((o) => (
                       <button
                         key={o.id || "normal"}
                         type="button"
@@ -5379,7 +5530,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     场馆两栏。 */}
                 {/* 普通事件没有城市 / 场馆：它不是一场演出，
                     备注 / 标签 / 链接在下面照样有。 */}
-                {form.kind === "note" ? null : form.kind === "once" ? null : form.category === "Film" ? (
+                {form.kind === "note" || form.intent === "pending" ? null : form.kind === "once" ? null : form.category === "Film" ? (
                   <div className="flex items-center py-2 gap-1.5">
                     <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted w-20 flex-shrink-0">{STRINGS[lang].cityLabel}</span>
                     <input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder={STRINGS[lang].cityLabel} className="flex-1 min-w-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
