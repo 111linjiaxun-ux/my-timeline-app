@@ -342,6 +342,12 @@ export default function CategoryPage() {
                       {STRINGS[lang].directorLabel} · {directorLine}
                     </p>
                   )}
+                  {/* 院线 / 影迷连看：标题是第一部，其余部片名列一行。 */}
+                  {resolvedCat === "Film" && ev.kind === "once" && (ev.subType === "theatrical" || ev.subType === "fan") && heldEv.occurrences.length > 1 && (
+                    <p className="font-mono text-xs text-muted mt-1 truncate">
+                      {STRINGS[lang].doubleFeature} · {heldEv.occurrences.slice(1).map((o) => o.film?.trim()).filter(Boolean).join(lang === "zh" ? "、" : ", ")}
+                    </p>
+                  )}
                   <p className="font-mono text-[11px] uppercase tracking-wider text-muted mt-1.5">
                     {tileMarkers.length > 0 ? `${tileMarkers.join(" · ")} · ` : ""}
                     {eventDateLabelLang(heldEv, lang)}

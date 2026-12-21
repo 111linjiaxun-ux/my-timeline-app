@@ -195,19 +195,25 @@ export default function MobileApp() {
       )
     );
 
-  const occOnDay = (ev: CalendarEvent, day: number) =>
-    (ev.occurrences ?? []).find(
-      (o) => isOccurrenceHeld(ev, o) && occurrenceMatchesEvent(ev, o, viewYear, viewMonth, day)
-    );
-
-  const sortedDayEvents = (day: number) =>
-    [...eventsOnDay(day)].sort((a, b) => {
-      const ta = occOnDay(a, day)?.time ?? "";
-      const tb = occOnDay(b, day)?.time ?? "";
-      if (ta && tb) return ta.localeCompare(tb) || a.title.localeCompare(b.title);
+  /* 院线 / 影迷连看：同一天每部各占一行（第一部用活动
+     标题，额外部用各自片名）；其他活动一天一行。 */
+  const isFilmOnceEvent = (ev: CalendarEvent) =>
+    ev.category === "Film" && ev.kind === "once" && (ev.subType === "theatrical" || ev.subType === "fan");
+  const dayEntries = (day: number): { ev: CalendarEvent; occ: Occurrence | undefined }[] =>
+    eventsOnDay(day).flatMap((ev) => {
+      const occs = (ev.occurrences ?? []).filter(
+        (o) => isOccurrenceHeld(ev, o) && occurrenceMatchesEvent(ev, o, viewYear, viewMonth, day)
+      );
+      return isFilmOnceEvent(ev) ? occs.map((occ) => ({ ev, occ })) : [{ ev, occ: occs[0] }];
+    });
+  const sortedDayEntries = (day: number) =>
+    [...dayEntries(day)].sort((a, b) => {
+      const ta = a.occ?.time ?? "";
+      const tb = b.occ?.time ?? "";
+      if (ta && tb) return ta.localeCompare(tb) || a.ev.title.localeCompare(b.ev.title);
       if (ta) return -1;
       if (tb) return 1;
-      return a.title.localeCompare(b.title);
+      return a.ev.title.localeCompare(b.ev.title);
     });
 
   /* 已参加判断（按场次）：年度活动看 attendedYears 是否含该场年份，
@@ -364,7 +370,7 @@ export default function MobileApp() {
                 : "text-ink"
           }`}
         >
-          {ev.quick ? `○ ${ev.title}` : ev.title}
+          {ev.quick ? `○ ${ev.title}` : isFilmOnceEvent(ev) && occ?.film ? occ.film : ev.title}
         </span>
         <span
           className={`mt-0.5 line-clamp-2 font-mono text-[11px] leading-[15px] ${
@@ -382,7 +388,7 @@ export default function MobileApp() {
                   categories.find((c) => c.label === ev.category) ??
                     ({ label: ev.category ?? "Other" } as CategoryItem)
                 ) ?? ev.category),
-            occ?.film,
+            isFilmOnceEvent(ev) ? "" : occ?.film,
             placeOf(ev, occ),
             occ?.hall,
             occ?.format,
@@ -498,7 +504,8 @@ export default function MobileApp() {
             <div className="grid min-h-0 flex-1 grid-cols-7 grid-rows-6 gap-1.5">
               {cells.map((cell, i) => {
                 const other = cell.offset !== 0;
-                const dayEvents = other ? [] : sortedDayEvents(cell.day);
+                const dayEntriesCell = other ? [] : sortedDayEntries(cell.day);
+                const dayEvents = dayEntriesCell.map((e) => e.ev);
                 const isToday =
                   !other &&
                   cell.day === today.getDate() &&
@@ -567,10 +574,10 @@ export default function MobileApp() {
                                   : ""
                               }`}
                             >
-                              {first.title}
+                              {isFilmOnceEvent(first) && dayEntriesCell[0]?.occ?.film ? dayEntriesCell[0].occ.film : first.title}
                             </span>
                             {(() => {
-                              const occ = occOnDay(first, cell.day);
+                              const occ = dayEntriesCell[0]?.occ;
                               const meta = [occ?.time, placeOf(first, occ)]
                                 .filter(Boolean)
                                 .join(" · ");
@@ -1066,14 +1073,12 @@ export default function MobileApp() {
               </div>
             </div>
             <div className="space-y-2">
-              {sortedDayEvents(sheetDay).length === 0 ? (
+              {sortedDayEntries(sheetDay).length === 0 ? (
                 <p className="py-6 text-center font-mono text-xs text-muted">
                   {lang === "zh" ? "这一天暂无活动" : "Nothing on this day"}
                 </p>
               ) : (
-                sortedDayEvents(sheetDay).map((ev) =>
-                  eventRow(ev, occOnDay(ev, sheetDay), "")
-                )
+                sortedDayEntries(sheetDay).map(({ ev, occ }) => eventRow(ev, occ, ""))
               )}
             </div>
           </div>

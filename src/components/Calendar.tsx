@@ -121,6 +121,8 @@ import {
  * KIND IS FIXED BY BIG CATEGORY + SUB-TYPE — there is no free
  * choice of kind: Film's four sub-types fix it (theatrical /
  * fan = once, exhibition = multi, festival = yearly); Live
+ * 院线 / 影迷虽是 once，也可以连看：occurrences 可有多行，
+ * 第一行是标题那部（film 留空 = 标题），其余行各自带片名。
  * (Live IS 演唱会 — no sub-type) and Performance's twelve
  * sub-types keep the 巡演 (multi) / 单次 (once) choice;
  * Workshop's nine domain sub-types keep the 系列 (multi) /
@@ -346,6 +348,11 @@ type OccDraft = {
   price: string;
   /** Film rows only: this screening is a premiere / meet-and-greet. */
   isPremiere: boolean;
+  /** 影迷连看的额外部：见面会（与首映互斥）。 */
+  isMeetup: boolean;
+  /** 院线连看的额外部：观影团 + 组织名。 */
+  isGroupViewing: boolean;
+  organizer: string;
   cast: string;
   /** Film rows only: the film's director (optional). */
   director: string;
@@ -367,6 +374,9 @@ const emptyDraft = (month: number, year: number, day = ""): OccDraft => ({
   endDay: "",
   price: "",
   isPremiere: false,
+  isMeetup: false,
+  isGroupViewing: false,
+  organizer: "",
   cast: "",
   director: "",
   format: "",
@@ -722,7 +732,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   // 已保存的场次行：点开展开编辑（一次只开一行），拖动手柄
   // 在本组内排序。expandedOcc 记的是 occurrences 的下标；
   // occDrag 是拖动中的预览顺序（放下才写进 form）。
-  type OccGroupId = "yearDates" | "shows" | "films";
+  type OccGroupId = "yearDates" | "shows" | "films" | "extraFilms";
   const [expandedOcc, setExpandedOcc] = useState<{ group: OccGroupId; index: number } | null>(null);
   const [occDrag, setOccDrag] = useState<{ group: OccGroupId; index: number; order: number[]; dy: number } | null>(null);
   const occRowRefs = useRef(new Map<string, HTMLDivElement>());
@@ -1081,23 +1091,37 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   const occOnDay = (ev: CalendarEvent, day: number) =>
     ev.occurrences.find((o) => isOccurrenceHeld(ev, o) && occurrenceMatchesEvent(ev, o, year, month + 1, day));
 
-  /** A day's events in detail order: timed first (by time),
+  /** 院线 / 影迷（kind once）连看：同一天每部各占一行
+   *  （第一部用活动标题，额外部用各自片名）；其他活动
+   *  一天仍只出一行。 */
+  const isFilmOnceEvent = (ev: CalendarEvent) =>
+    ev.category === "Film" && ev.kind === "once" && (ev.subType === "theatrical" || ev.subType === "fan");
+  type DayEntry = { ev: CalendarEvent; occ: Occurrence | undefined };
+  const dayEntries = (day: number): DayEntry[] =>
+    getEvents(day).flatMap((ev) => {
+      const occs = ev.occurrences.filter(
+        (o) => isOccurrenceHeld(ev, o) && occurrenceMatchesEvent(ev, o, year, month + 1, day)
+      );
+      return isFilmOnceEvent(ev) ? occs.map((occ) => ({ ev, occ })) : [{ ev, occ: occs[0] }];
+    });
+
+  /** A day's entries in detail order: timed first (by time),
    *  then untimed (by title). */
-  const sortedDayEvents = (day: number) =>
-    [...getEvents(day)].sort((a, b) => {
-      const ta = occOnDay(a, day)?.time ?? "";
-      const tb = occOnDay(b, day)?.time ?? "";
-      if (ta && tb) return ta.localeCompare(tb) || a.title.localeCompare(b.title);
+  const sortedDayEntries = (day: number) =>
+    [...dayEntries(day)].sort((a, b) => {
+      const ta = a.occ?.time ?? "";
+      const tb = b.occ?.time ?? "";
+      if (ta && tb) return ta.localeCompare(tb) || a.ev.title.localeCompare(b.ev.title);
       if (ta) return -1;
       if (tb) return 1;
-      return a.title.localeCompare(b.title);
+      return a.ev.title.localeCompare(b.ev.title);
     });
 
   /** Detail line parts for the day panel: film name （影展/电影节）,
    *  展期， time, cinema/venue + hall, city, then markers —
    *  everything the old two-line pill carried, now in the panel. */
-  const dayDetailParts = (ev: CalendarEvent, day: number): string[] => {
-    const occ = occOnDay(ev, day);
+  const dayDetailParts = (ev: CalendarEvent, day: number, occIn?: Occurrence): string[] => {
+    const occ = occIn ?? occOnDay(ev, day);
     const isExhibitionOrFestival =
       ev.category === "Film" && (ev.subType === "exhibition" || ev.subType === "festival");
     const place =
@@ -1494,6 +1518,8 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       .map((o, i) => ({ o, i }))
       .filter(({ o, i }) => {
         if (group === "shows") return true;
+        // 院线 / 影迷连看的额外部：第一行（标题那部）之外的行。
+        if (group === "extraFilms") return i >= 1;
         const expandedFilmRow = expandedOcc?.group === "films" && expandedOcc.index === i;
         if (group === "films") return !!o.film?.trim() || expandedFilmRow;
         return !o.film?.trim() && !expandedFilmRow;
@@ -1704,7 +1730,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
    *  带上最后一部的日期 / 城市 / 影院 / 影厅 / 规格，
    *  只需填片名和开场时间；不一样就单独改。 */
   const draftFromLastFilm = (): OccDraft => {
-    const last = [...form.occurrences].reverse().find((o) => o.film || o.cinema);
+    const last = [...form.occurrences].reverse().find((o) => o.film || o.cinema || o.day != null);
     if (!last) return emptyDraft(month + 1, year);
     return {
       ...emptyDraft(last.month ?? month + 1, last.year ?? year, last.day ? String(last.day) : ""),
@@ -1722,10 +1748,13 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
    *  next row is quick to add. */
   const addOccurrence = () => {
     const isFilm = form.category === "Film";
+    // 院线 / 影迷连看的额外部（kind 仍是 once）：和影展
+    // 多场一样，每一行就是一部电影，片名必填。
+    const filmOnce = isFilm && form.kind === "once" && (form.subType === "theatrical" || form.subType === "fan");
     const day = newOcc.day ? Number(newOcc.day) : undefined;
     // 电影名只在“多场”里必填（那里的每一行就是一场电影）；
     // “每年”的年份日期是电影节的窗口行，不带影片名。
-    if (isFilm && form.kind === "multi" && !newOcc.film.trim()) {
+    if (isFilm && (form.kind === "multi" || filmOnce) && !newOcc.film.trim()) {
       setSaveError(STRINGS[lang].errFilmName);
       return;
     }
@@ -1765,7 +1794,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       year: newOcc.year,
       time: newOcc.time.trim() || undefined,
       city:
-        form.kind === "multi" || (form.kind === "yearly" && !isFilm)
+        form.kind === "multi" || filmOnce || (form.kind === "yearly" && !isFilm)
           ? newOcc.city.trim() || undefined
           : undefined,
       // Workshop 系列： each session carries its own venue.
@@ -1782,7 +1811,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       hall: isFilm ? newOcc.hall.trim() || undefined : undefined,
       // 首映场次：只在电影行上留，开关没开就不存 cast。
       isPremiere: isFilm && newOcc.isPremiere ? true : undefined,
-      cast: isFilm && newOcc.isPremiere ? newOcc.cast.trim() || undefined : undefined,
+      isMeetup: isFilm && newOcc.isMeetup ? true : undefined,
+      isGroupViewing: isFilm && newOcc.isGroupViewing ? true : undefined,
+      organizer: isFilm && newOcc.isGroupViewing ? newOcc.organizer.trim() || undefined : undefined,
+      cast: isFilm && (newOcc.isPremiere || newOcc.isMeetup) ? newOcc.cast.trim() || undefined : undefined,
       director: isFilm ? newOcc.director.trim() || undefined : undefined,
       format: isFilm ? newOcc.format.trim() || undefined : undefined,
       // 票价跟行走：每场 / 每部电影一个价。电影节的 plain
@@ -1801,7 +1833,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     setNewOcc((d) =>
       form.category === "Workshop" && form.kind === "multi"
         ? { ...emptyDraft(d.month, d.year), time: d.time, city: d.city, venue: d.venue, price: d.price }
-        : isFilm && form.kind === "multi"
+        : isFilm && (form.kind === "multi" || filmOnce)
           ? { ...emptyDraft(d.month, d.year, d.day), city: d.city, cinema: d.cinema, hall: d.hall, format: d.format }
           : { ...emptyDraft(d.month, d.year), film: "", time: "", cinema: "", hall: "", city: "", venue: "" }
     );
@@ -1960,11 +1992,12 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
    *  点保存、没点“＋ 加一年日期”时，日期也不能丢（不然存
    *  下去日历上看不到，活动只剩名字、落在待定里）。 */
   const draftToOccurrence = (): Occurrence | null => {
-    if (form.kind !== "yearly" && form.kind !== "multi") return null;
     const isFilm = form.category === "Film";
+    const filmOnce = isFilm && form.kind === "once" && (form.subType === "theatrical" || form.subType === "fan");
+    if (form.kind !== "yearly" && form.kind !== "multi" && !filmOnce) return null;
     const day = newOcc.day ? Number(newOcc.day) : undefined;
     if (day == null || day < 1 || day > 31) return null;
-    if (isFilm && form.kind === "multi" && !newOcc.film.trim()) return null;
+    if (isFilm && (form.kind === "multi" || filmOnce) && !newOcc.film.trim()) return null;
     const endDayRaw = newOcc.endDay ? Number(newOcc.endDay) : undefined;
     let endDay = endDayRaw != null && endDayRaw >= 1 && endDayRaw <= 31 ? endDayRaw : undefined;
     let endMonth = form.kind === "yearly" && endDay != null ? newOcc.endMonth : undefined;
@@ -1986,7 +2019,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       year: newOcc.year,
       time: newOcc.time.trim() || undefined,
       city:
-        form.kind === "multi" || (form.kind === "yearly" && !isFilm)
+        form.kind === "multi" || filmOnce || (form.kind === "yearly" && !isFilm)
           ? newOcc.city.trim() || undefined
           : undefined,
       // Workshop 系列： each session carries its own venue.
@@ -2000,8 +2033,12 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       cinema: isFilm ? newOcc.cinema.trim() || undefined : undefined,
       hall: isFilm ? newOcc.hall.trim() || undefined : undefined,
       isPremiere: isFilm && newOcc.isPremiere ? true : undefined,
-      cast: isFilm && newOcc.isPremiere ? newOcc.cast.trim() || undefined : undefined,
+      isMeetup: isFilm && newOcc.isMeetup ? true : undefined,
+      isGroupViewing: isFilm && newOcc.isGroupViewing ? true : undefined,
+      organizer: isFilm && newOcc.isGroupViewing ? newOcc.organizer.trim() || undefined : undefined,
+      cast: isFilm && (newOcc.isPremiere || newOcc.isMeetup) ? newOcc.cast.trim() || undefined : undefined,
       director: isFilm ? newOcc.director.trim() || undefined : undefined,
+      format: isFilm ? newOcc.format.trim() || undefined : undefined,
       price: isFilm && form.kind === "yearly" ? undefined : newOcc.price.trim() || undefined,
       endDay: form.kind === "yearly" ? endDay : undefined,
       endMonth: form.kind === "yearly" && endDay != null ? endMonth : undefined,
@@ -2074,6 +2111,8 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
           o.day === draftOcc.day &&
           o.month === draftOcc.month &&
           o.year === draftOcc.year &&
+          (o.film ?? "") === (draftOcc.film ?? "") &&
+          (o.time ?? "") === (draftOcc.time ?? "") &&
           (o.endDay ?? null) === (draftOcc.endDay ?? null) &&
           (o.endMonth ?? null) === (draftOcc.endMonth ?? null)
       )
@@ -2086,10 +2125,11 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     // 真实日期）才拦下，免得存成日历上永远看不到的日期。
     if (form.kind === "once") {
       const o = form.occurrences[0];
-      if (
-        o?.day != null &&
-        (o.day < 1 || o.day > 31 || (o.month != null && o.year != null && !isValidFullOnceDate(o)))
-      ) {
+      // 连看的每一部都查日期合法性，不只第一部。
+      const badRow = form.occurrences.find(
+        (r) => r.day != null && (r.day < 1 || r.day > 31 || (r.month != null && r.year != null && !isValidFullOnceDate(r)))
+      );
+      if (badRow) {
         setSaveError(STRINGS[lang].errDayRange);
         routeToSection("time");
         return;
@@ -2162,14 +2202,25 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       // 不存 occurrence，活动落在待定页，大致时间记在
       // roughTime 里（见 savedRoughTime）。展览的展期
       // 结束日若没选结束月，按开始月存。
-      occurrences =
-        dated.length > 0
-          ? [
-              dated[0].endDay != null && dated[0].endMonth == null
-                ? { ...dated[0], endMonth: dated[0].month }
-                : dated[0],
-            ]
-          : [];
+      // 例外——院线 / 影迷连看：每一部一行全保留（含还没
+      // 定日的额外部，编辑时还能看到改）；只有完全没定日
+      // 又没有额外部时才走传闻的空 occurrences。
+      const filmOnce = isFilm && (form.subType === "theatrical" || form.subType === "fan");
+      if (filmOnce) {
+        const rows = effectiveOccurrences.filter((r) =>
+          Object.values(r).some((v) => v !== undefined && v !== "")
+        );
+        occurrences = dated.length > 0 || rows.some((r) => r.film?.trim()) ? rows : [];
+      } else {
+        occurrences =
+          dated.length > 0
+            ? [
+                dated[0].endDay != null && dated[0].endMonth == null
+                  ? { ...dated[0], endMonth: dated[0].month }
+                  : dated[0],
+              ]
+            : [];
+      }
     } else if (form.kind === "note") {
       const first = dated[0] ?? form.occurrences[0];
       occurrences = first ? [first] : [];
@@ -2485,6 +2536,12 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     }
     if (form.kind === "once") {
       const o = form.occurrences[0];
+      // 连看额外部的摘要行（第二部起）：片名 · 日期 · 时刻 · 影院。
+      const extraRows = form.occurrences.slice(1).map((r, idx) => {
+        const date = occurrenceRangeLabelLang(r, lang);
+        const parts = [r.film, date ? `${date}${r.year ? `, ${r.year}` : ""}` : "", r.time, r.cinema, r.hall, r.format].filter(Boolean);
+        return { label: `${STRINGS[lang].showLabel} ${idx + 2}`, value: parts.join(" · ") || STRINGS[lang].noDateYetRow };
+      });
       if (isValidFullOnceDate(o)) {
         // 展览带展期时，日期行写整个展期
         // （"2027年3月1日–5月30日"）。
@@ -2498,12 +2555,12 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
         const place = [o.city || form.city, o.cinema || form.venue, o.hall, o.format]
           .map((x) => x?.trim()).filter(Boolean).join(" · ");
         const base = `${datePart}${o.time ? ` · ${o.time}` : ""}${place ? ` · ${place}` : ""}`;
-        return [{ label: STRINGS[lang].dateLabel, value: base }];
+        return [{ label: STRINGS[lang].dateLabel, value: base }, ...extraRows];
       }
       // 传闻：还没定具体日期时，写大致时间（手填的 roughTime，
       // 或只选了年月时按年月生成的那句）。
       const rough = form.roughTime.trim() || roughTimeFromPartialOnce(o);
-      return rough ? [{ label: STRINGS[lang].pendingLabel, value: rough }] : [];
+      return [...(rough ? [{ label: STRINGS[lang].pendingLabel, value: rough }] : []), ...extraRows];
     }
     if (form.kind === "yearly") {
       const rows: { label: string; value: ReactNode }[] = [];
@@ -2634,6 +2691,8 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       if (o?.isPremiere) parts.push(`${STRINGS[lang].premiereMarker}${o.cast?.trim() ? ` · Cast ${o.cast.trim()}` : ""}`);
       if (o?.isMeetup) parts.push(`${STRINGS[lang].meetupMarker}${o.cast?.trim() ? ` · Cast ${o.cast.trim()}` : ""}`);
       if (o?.isGroupViewing) parts.push(`${STRINGS[lang].groupViewingMarker}${o.organizer?.trim() ? ` · ${o.organizer.trim()}` : ""}`);
+      const extraFilms = form.occurrences.slice(1).map((r) => r.film?.trim()).filter(Boolean);
+      if (extraFilms.length > 0) parts.push(`${STRINGS[lang].doubleFeature} ${extraFilms.join(lang === "zh" ? "、" : ", ")}`);
       if (parts.length > 0) rows.unshift({ label: STRINGS[lang].stepDetails, value: parts.join(" · ") });
     }
     if (form.tags.length > 0) {
@@ -2840,18 +2899,43 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
           >
             {STRINGS[lang].premiereToggle}
           </button>
-          {o.isMeetup && (
+          {(form.subType === "fan" || o.isMeetup) && (
             <button
               type="button"
-              onClick={() => updateOccurrence(i, { isMeetup: undefined, cast: undefined })}
-              className="text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border bg-ink text-white border-ink shrink-0"
+              onClick={() =>
+                o.isMeetup
+                  ? updateOccurrence(i, { isMeetup: undefined, cast: undefined })
+                  : updateOccurrence(i, { isMeetup: true, isPremiere: undefined })
+              }
+              className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${o.isMeetup ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
             >
               {STRINGS[lang].meetup}
+            </button>
+          )}
+          {(form.subType === "theatrical" || o.isGroupViewing) && (
+            <button
+              type="button"
+              onClick={() =>
+                o.isGroupViewing
+                  ? updateOccurrence(i, { isGroupViewing: undefined, organizer: undefined })
+                  : updateOccurrence(i, { isGroupViewing: true })
+              }
+              className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${o.isGroupViewing ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+            >
+              {STRINGS[lang].groupViewingToggle}
             </button>
           )}
           <span className="flex-1" />
           {occCollapseBtn}
         </div>
+        {o.isGroupViewing && (
+          <input
+            value={o.organizer ?? ""}
+            onChange={(e) => updateOccurrence(i, { organizer: e.target.value || undefined })}
+            placeholder={STRINGS[lang].organizerPh}
+            className="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+          />
+        )}
         {(o.isPremiere || o.isMeetup) && (
           <input
             value={o.cast ?? ""}
@@ -3022,13 +3106,72 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   /** 一行已保存场次：拖动手柄 + （年份行的已参加圆圈）+
       编号 + 摘要（点开展开）+ ↑ ↓ + ×；展开时下面露出
       对应的编辑字段。拖动中这一行跟手、其余行让位。 */
+  /** 「添加电影」草稿行（影展多场 / 电影节影片 / 院线·影迷
+   *  连看额外部共用同一排版）：片名+时刻 / 导演短框 /
+   *  「时间：」日月年小框 / 「地点：」城市短框+电影院+影厅+
+   *  规格 / 票价+首映礼（影迷再加见面会、院线再加观影团）+
+   *  添加按钮。打开时草稿已继承上一部（draftFromLastFilm），
+   *  只填片名和时刻即可。 */
+  const renderFilmDraft = (
+    draft: OccDraft,
+    setDraft: (d: OccDraft) => void,
+    onPickFilm: (result: FilmSearchResult) => void,
+    onPickCinema: (option: VenueSearchOption) => void,
+    onAdd: () => void,
+    addLabel: string
+  ) => (
+    <div className="occ-editor space-y-1.5">
+      <div className="flex items-center gap-1.5">
+        <FilmSearch value={draft.film} onChange={(v) => setDraft({ ...draft, film: v })} onPick={onPickFilm} placeholder={STRINGS[lang].filmNamePh} className="flex-1 min-w-0" inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+        <input value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value })} placeholder={STRINGS[lang].timePh} className="w-16 shrink-0 outline-none text-sm bg-white/70 rounded-md px-2 py-2 placeholder:text-muted focus:bg-white" />
+      </div>
+      <div className="flex items-center gap-1.5">
+        <input value={draft.director} onChange={(e) => setDraft({ ...draft, director: e.target.value })} placeholder={STRINGS[lang].directorPh} className="occ-director-short outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap occ-date-row occ-editor-date-row">
+        <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
+        <input type="number" min={1} max={31} value={draft.day} onChange={(e) => setDraft({ ...draft, day: e.target.value })} placeholder={STRINGS[lang].dayPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+        <select value={draft.month} onChange={(e) => setDraft({ ...draft, month: Number(e.target.value) })} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5">
+          {monthNames.map((n, mi) => (<option key={n} value={mi + 1}>{monthShort(lang, mi)}</option>))}
+        </select>
+        <input type="number" value={draft.year} onChange={(e) => setDraft({ ...draft, year: e.target.value ? Number(e.target.value) : year })} placeholder={STRINGS[lang].yearPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap occ-place-row">
+        <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
+        <input value={draft.city} onChange={(e) => setDraft({ ...draft, city: e.target.value })} placeholder={STRINGS[lang].cityPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+        <VenueSearch value={draft.cinema} onChange={(v) => setDraft({ ...draft, cinema: v })} onPick={onPickCinema} options={venueSearch.cinema} city={draft.city || form.city} kind="cinema" placeholder={STRINGS[lang].venueSearchCinemaPh} className="flex-1 min-w-[100px]" inputClassName="w-full outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" onDeleteLibrary={deleteVenueSearchLibrary} onSaveOnline={saveOnlineVenueToLibrary} />
+        <input value={draft.hall} onChange={(e) => setDraft({ ...draft, hall: e.target.value })} placeholder={STRINGS[lang].hallPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+        <input value={draft.format} onChange={(e) => setDraft({ ...draft, format: e.target.value })} placeholder={STRINGS[lang].formatPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+      </div>
+      <div className="flex items-center gap-1.5 flex-wrap occ-price-premiere-row">
+        <input value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} placeholder={STRINGS[lang].priceOptionalPh} className="occ-price-input outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+        <button type="button" onClick={() => setDraft({ ...draft, isPremiere: !draft.isPremiere, isMeetup: draft.isPremiere ? draft.isMeetup : false })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${draft.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].premiereToggle}</button>
+        {form.subType === "fan" && (
+          <button type="button" onClick={() => setDraft({ ...draft, isMeetup: !draft.isMeetup, isPremiere: draft.isMeetup ? draft.isPremiere : false })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${draft.isMeetup ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].meetup}</button>
+        )}
+        {form.subType === "theatrical" && (
+          <button type="button" onClick={() => setDraft({ ...draft, isGroupViewing: !draft.isGroupViewing })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${draft.isGroupViewing ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].groupViewingToggle}</button>
+        )}
+        <span className="flex-1" />
+        <button onClick={onAdd} className="text-xs font-bold text-ink bg-white/70 rounded-full shadow-soft font-mono uppercase px-2.5 py-1.5 shrink-0">{addLabel}</button>
+      </div>
+      {draft.isGroupViewing && (
+        <input value={draft.organizer} onChange={(e) => setDraft({ ...draft, organizer: e.target.value })} placeholder={STRINGS[lang].organizerPh} className="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+      )}
+      {(draft.isPremiere || draft.isMeetup) && (
+        <input value={draft.cast} onChange={(e) => setDraft({ ...draft, cast: e.target.value })} placeholder={STRINGS[lang].castPh} className="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+      )}
+    </div>
+  );
+
   const renderOccRow = (
     group: OccGroupId,
     i: number,
     pos: number,
     groupLength: number,
     summary: string,
-    editor: ReactNode
+    editor: ReactNode,
+    labelPos?: number
   ) => {
     const o = form.occurrences[i];
     const expanded = expandedOcc?.group === group && expandedOcc.index === i;
@@ -3071,7 +3214,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
             </button>
           )}
           <span className="font-mono text-[10px] uppercase tracking-[0.15em] text-muted shrink-0">
-            {group === "yearDates" ? (o?.year != null ? String(o.year) : STRINGS[lang].dateLabel) : `${STRINGS[lang].showLabel} ${pos + 1}`}
+            {group === "yearDates" ? (o?.year != null ? String(o.year) : STRINGS[lang].dateLabel) : `${STRINGS[lang].showLabel} ${(labelPos ?? pos) + 1}`}
           </span>
           <button
             type="button"
@@ -3174,7 +3317,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   {dates.map((cell, i) => {
     const isOtherMonth = cell.offset !== 0;
     // Other-month days show no event pills; only current-month days do.
-    const dayEvents = isOtherMonth ? [] : getEvents(cell.day);
+    const dayEvents = isOtherMonth ? [] : dayEntries(cell.day);
     const today = new Date();
     const isToday = !isOtherMonth && cell.day === today.getDate() && month === today.getMonth() && year === today.getFullYear();
     // 格子高度完全固定：每个格子 92px 定高 + 溢出隐藏，
@@ -3226,11 +3369,11 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
           )}
         </div>
         <div className="mt-0.5 space-y-[2px]">
-          {dayEvents.slice(0, 3).map((ev) => {
-            // The occurrence that lands this event on this day: a
+          {dayEvents.slice(0, 3).map(({ ev, occ }, entryIdx) => {
+            // The occurrence that lands this entry on this day: a
             // film screening shows the film's name, not the
             // festival's — with its time / cinema / hall under it.
-            const occ = ev.occurrences.find((o) => isOccurrenceHeld(ev, o) && occurrenceMatchesEvent(ev, o, year, month + 1, cell.day));
+            // 院线 / 影迷连看同一天每部各一个 pill。
             // 普通事件：安静的虚线小 pill — 不是去参加的活动，
             // 只是一个日子：透明底、虚线框、灰字，前面一个空心
             // 小圆点；有时间就小字灰色写在标题前面，没时间就
@@ -3240,7 +3383,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
             if (ev.kind === "note") {
               return (
                 <div
-                  key={ev.id}
+                  key={`${ev.id}-${entryIdx}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     closeDayDetail();
@@ -3318,7 +3461,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
               .join(" · ");
             return (
             <div
-              key={ev.id}
+              key={`${ev.id}-${entryIdx}`}
               onClick={(e) => {
                 e.stopPropagation();
                 closeDayDetail();
@@ -3481,7 +3624,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
           sheet），点外部 / Esc / × 关闭。 ── */}
       {dayDetail && activeTab === "month" && !editing && (() => {
         const day = dayDetail.day;
-        const list = sortedDayEvents(day);
+        const list = sortedDayEntries(day);
         const weekday = new Date(year, month, day).getDay();
         const vw = window.innerWidth;
         const vh = window.innerHeight;
@@ -3512,16 +3655,15 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
               {list.length === 0 ? (
                 <p className="text-[12px] text-muted py-1">{STRINGS[lang].dayNoEvents}</p>
               ) : (
-                list.map((ev) => {
-                  const occ = occOnDay(ev, day);
+                list.map(({ ev, occ }, entryIdx) => {
                   const isExhibitionOrFestival =
                     ev.category === "Film" && (ev.subType === "exhibition" || ev.subType === "festival");
                   const title = isExhibitionOrFestival ? ev.title : occ?.film || ev.title;
-                  const parts = dayDetailParts(ev, day);
+                  const parts = dayDetailParts(ev, day, occ);
                   const catBg = categoryBg(ev.category, categoryList);
                   return (
                     <button
-                      key={ev.id}
+                      key={`${ev.id}-${entryIdx}`}
                       type="button"
                       onClick={() => {
                         closeDayDetail();
@@ -4138,6 +4280,47 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         />
                       </div>
                     )}
+                    {/* 院线 / 影迷连看：第一部就是上面标题那部，
+                        这里加第二部、第三部…——每部一行，点开
+                        可改（片名+时刻/导演/时间/地点/票价），
+                        × 删除。新增部自动继承上一部的日期/城市/
+                        影院/影厅/规格，只填片名+时刻（C 方案）。 */}
+                    {form.category === "Film" && (form.subType === "theatrical" || form.subType === "fan") && (
+                      <div className="mt-1">
+                        {form.occurrences.length > 1 && (
+                          <div className="mt-2 space-y-1">
+                            {(occDrag?.group === "extraFilms" ? occDrag.order : occGroupIndices("extraFilms")).map((i, pos, arr) => {
+                              const o = form.occurrences[i];
+                              const date = occurrenceRangeLabelLang(o, lang);
+                              const parts = [o.film, date ? `${date}${o.year ? `, ${o.year}` : ""}` : "", o.cinema].filter(Boolean);
+                              return renderOccRow(
+                                "extraFilms",
+                                i,
+                                pos,
+                                arr.length,
+                                parts.join(" · ") || STRINGS[lang].noDateYetRow,
+                                renderFilmOccEditor(i, false),
+                                pos + 1
+                              );
+                            })}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => { setShowDraft((v) => !v); if (!showDraft) setNewOcc(draftFromLastFilm()); }}
+                          className="w-full flex items-center gap-2 py-1.5 text-left"
+                        >
+                          <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].filmsStep}</span>
+                          <span className="text-xs text-ink truncate flex-1">{STRINGS[lang].addFilm}</span>
+                          <span className="text-muted text-base leading-none shrink-0">{showDraft ? "–" : "＋"}</span>
+                        </button>
+                        {showDraft && (
+                          <div className="mt-1">
+                            {renderFilmDraft(newOcc, setNewOcc, pickDraftFilm, pickDraftCinema, addOccurrence, STRINGS[lang].addShowBtn)}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {/* 非电影单次：地点行 = 城市（短）+ 场馆，绑活动级
                         city / venue（原在具体信息，现归时间地点组）。 */}
                     {form.category !== "Film" && (
@@ -4181,7 +4364,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         </p>
                       </div>
                     )}
-                    {form.occurrences.length > 1 && (
+                    {form.occurrences.length > 1 && !(form.category === "Film" && (form.subType === "theatrical" || form.subType === "fan")) && (
                       <p className="text-[11px] text-muted mt-1.5 leading-relaxed">
                         {STRINGS[lang].onceKeepsFirst}
                       </p>
@@ -4505,39 +4688,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                       {showDraft && (
                       <div className="mt-2">
                       {form.category === "Film" ? (
-                        <div className="occ-editor space-y-1.5">
-                          <div className="flex items-center gap-1.5">
-                            <FilmSearch value={newOcc.film} onChange={(v) => setNewOcc({ ...newOcc, film: v })} onPick={pickDraftFilm} placeholder={STRINGS[lang].filmNamePh} className="flex-1 min-w-0" inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
-                            <input value={newOcc.time} onChange={(e) => setNewOcc({ ...newOcc, time: e.target.value })} placeholder={STRINGS[lang].timePh} className="w-16 shrink-0 outline-none text-sm bg-white/70 rounded-md px-2 py-2 placeholder:text-muted focus:bg-white" />
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <input value={newOcc.director} onChange={(e) => setNewOcc({ ...newOcc, director: e.target.value })} placeholder={STRINGS[lang].directorPh} className="occ-director-short outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap occ-date-row occ-editor-date-row">
-                            <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
-                            <input type="number" min={1} max={31} value={newOcc.day} onChange={(e) => setNewOcc({ ...newOcc, day: e.target.value })} placeholder={STRINGS[lang].dayPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                            <select value={newOcc.month} onChange={(e) => setNewOcc({ ...newOcc, month: Number(e.target.value) })} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5">
-                              {monthNames.map((n, mi) => (<option key={n} value={mi + 1}>{monthShort(lang, mi)}</option>))}
-                            </select>
-                            <input type="number" value={newOcc.year} onChange={(e) => setNewOcc({ ...newOcc, year: e.target.value ? Number(e.target.value) : year })} placeholder={STRINGS[lang].yearPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap occ-place-row">
-                            <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
-                            <input value={newOcc.city} onChange={(e) => setNewOcc({ ...newOcc, city: e.target.value })} placeholder={STRINGS[lang].cityPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                            <VenueSearch value={newOcc.cinema} onChange={(v) => setNewOcc({ ...newOcc, cinema: v })} onPick={pickDraftCinema} options={venueSearch.cinema} city={newOcc.city || form.city} kind="cinema" placeholder={STRINGS[lang].venueSearchCinemaPh} className="flex-1 min-w-[100px]" inputClassName="w-full outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" onDeleteLibrary={deleteVenueSearchLibrary} onSaveOnline={saveOnlineVenueToLibrary} />
-                            <input value={newOcc.hall} onChange={(e) => setNewOcc({ ...newOcc, hall: e.target.value })} placeholder={STRINGS[lang].hallPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                            <input value={newOcc.format} onChange={(e) => setNewOcc({ ...newOcc, format: e.target.value })} placeholder={STRINGS[lang].formatPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap occ-price-premiere-row">
-                            <input value={newOcc.price} onChange={(e) => setNewOcc({ ...newOcc, price: e.target.value })} placeholder={STRINGS[lang].priceOptionalPh} className="occ-price-input outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                            <button type="button" onClick={() => setNewOcc({ ...newOcc, isPremiere: !newOcc.isPremiere })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${newOcc.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].premiereToggle}</button>
-                            <span className="flex-1" />
-                            <button onClick={addOccurrence} className="text-xs font-bold text-ink bg-white/70 rounded-full shadow-soft font-mono uppercase px-2.5 py-1.5 shrink-0">{STRINGS[lang].addShowBtn}</button>
-                          </div>
-                          {newOcc.isPremiere && (
-                            <input value={newOcc.cast} onChange={(e) => setNewOcc({ ...newOcc, cast: e.target.value })} placeholder={STRINGS[lang].castPh} className="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
-                          )}
-                        </div>
+                        renderFilmDraft(newOcc, setNewOcc, pickDraftFilm, pickDraftCinema, addOccurrence, STRINGS[lang].addShowBtn)
                       ) : (
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <select
@@ -4744,39 +4895,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                       </button>
                       {showFilmDraft && (
                       <div className="pt-1">
-                        <div className="occ-editor space-y-1.5">
-                          <div className="flex items-center gap-1.5">
-                            <FilmSearch value={newFilm.film} onChange={(v) => setNewFilm({ ...newFilm, film: v })} onPick={pickFestivalFilm} placeholder={STRINGS[lang].filmNamePh} className="flex-1 min-w-0" inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
-                            <input value={newFilm.time} onChange={(e) => setNewFilm({ ...newFilm, time: e.target.value })} placeholder={STRINGS[lang].timePh} className="w-16 shrink-0 outline-none text-sm bg-white/70 rounded-md px-2 py-2 placeholder:text-muted focus:bg-white" />
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <input value={newFilm.director} onChange={(e) => setNewFilm({ ...newFilm, director: e.target.value })} placeholder={STRINGS[lang].directorPh} className="occ-director-short outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap occ-date-row occ-editor-date-row">
-                            <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
-                            <input type="number" min={1} max={31} value={newFilm.day} onChange={(e) => setNewFilm({ ...newFilm, day: e.target.value })} placeholder={STRINGS[lang].dayPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                            <select value={newFilm.month} onChange={(e) => setNewFilm({ ...newFilm, month: Number(e.target.value) })} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5">
-                              {monthNames.map((n, mi) => (<option key={n} value={mi + 1}>{monthShort(lang, mi)}</option>))}
-                            </select>
-                            <input type="number" value={newFilm.year} onChange={(e) => setNewFilm({ ...newFilm, year: e.target.value ? Number(e.target.value) : year })} placeholder={STRINGS[lang].yearPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap occ-place-row">
-                            <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
-                            <input value={newFilm.city} onChange={(e) => setNewFilm({ ...newFilm, city: e.target.value })} placeholder={STRINGS[lang].cityPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                            <VenueSearch value={newFilm.cinema} onChange={(v) => setNewFilm({ ...newFilm, cinema: v })} onPick={pickFilmCinema} options={venueSearch.cinema} city={newFilm.city || form.city} kind="cinema" placeholder={STRINGS[lang].venueSearchCinemaPh} className="flex-1 min-w-[100px]" inputClassName="w-full outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" onDeleteLibrary={deleteVenueSearchLibrary} onSaveOnline={saveOnlineVenueToLibrary} />
-                            <input value={newFilm.hall} onChange={(e) => setNewFilm({ ...newFilm, hall: e.target.value })} placeholder={STRINGS[lang].hallPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                            <input value={newFilm.format} onChange={(e) => setNewFilm({ ...newFilm, format: e.target.value })} placeholder={STRINGS[lang].formatPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                          </div>
-                          <div className="flex items-center gap-1.5 flex-wrap occ-price-premiere-row">
-                            <input value={newFilm.price} onChange={(e) => setNewFilm({ ...newFilm, price: e.target.value })} placeholder={STRINGS[lang].priceOptionalPh} className="occ-price-input outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-                            <button type="button" onClick={() => setNewFilm({ ...newFilm, isPremiere: !newFilm.isPremiere })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${newFilm.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].premiereToggle}</button>
-                            <span className="flex-1" />
-                            <button onClick={addFilmOccurrence} className="text-xs font-bold text-ink bg-white/70 rounded-full shadow-soft font-mono uppercase px-2.5 py-1.5 shrink-0">{STRINGS[lang].addFilmBtn}</button>
-                          </div>
-                          {newFilm.isPremiere && (
-                            <input value={newFilm.cast} onChange={(e) => setNewFilm({ ...newFilm, cast: e.target.value })} placeholder={STRINGS[lang].castPh} className="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
-                          )}
-                        </div>
+                        {renderFilmDraft(newFilm, setNewFilm, pickFestivalFilm, pickFilmCinema, addFilmOccurrence, STRINGS[lang].addFilmBtn)}
                       </div>
                       )}
                       {errEl}
