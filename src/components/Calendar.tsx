@@ -1506,6 +1506,51 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     });
   };
 
+  // ── 院线 / 影迷连看（v15 用户设计）──────────────────
+  // 顺序：先共用日期 + 地点（城市 + 电影院，只填一次）
+  // → 再选几部电影 → 每部一行（片名 / 时刻 / 导演 /
+  // 影厅，影厅各填各的）。共用字段改动同步到全部部，
+  // 保存时每部 occurrence 都带共用日期 / 城市 / 影院，
+  // 数据模型不动。已有活动打开时共用区取第一部的值，
+  // 不动共用区就不覆盖各部原有差异。
+  const filmOnceForm =
+    form.category === "Film" &&
+    form.kind === "once" &&
+    (form.subType === "theatrical" || form.subType === "fan");
+  const updateSharedFilmField = (patch: Partial<Occurrence>) => {
+    setForm((f) => {
+      const rows = f.occurrences.length > 0 ? f.occurrences : [{} as Occurrence];
+      return { ...f, occurrences: rows.map((o) => ({ ...o, ...patch })) };
+    });
+  };
+  const filmRowHasContent = (o: Occurrence) =>
+    !!(
+      o.film?.trim() || o.time?.trim() || o.director?.trim() || o.hall?.trim() ||
+      o.format?.trim() || o.price?.trim() || o.cast?.trim() || o.organizer?.trim() ||
+      o.isPremiere || o.isMeetup || o.isGroupViewing
+    );
+  const setFilmCount = (n: number) => {
+    const rows = form.occurrences;
+    if (n === Math.max(1, rows.length)) return;
+    if (n < rows.length) {
+      // 减少部数：被减掉的行已填内容先确认，不静默丢数据。
+      const dropped = rows.slice(n);
+      if (dropped.some(filmRowHasContent) && !window.confirm(STRINGS[lang].filmCountShrinkConfirm)) return;
+      setForm((f) => ({ ...f, occurrences: f.occurrences.slice(0, n) }));
+      return;
+    }
+    const first = rows[0] ?? {};
+    const shared: Partial<Occurrence> = {
+      day: first.day, month: first.month, year: first.year,
+      city: first.city, cinema: first.cinema,
+    };
+    setForm((f) => {
+      const next = [...f.occurrences];
+      while (next.length < n) next.push({ ...shared });
+      return { ...f, occurrences: next };
+    });
+  };
+
   // ── 已保存场次行：展开编辑 + 组内排序 ──────────────────
   // 三组行各自排各自的：年份日期（每年里没影片名的行）、
   // 场次（多场的全部行）、影片（电影节里带影片名的行）。
@@ -1644,7 +1689,8 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   // 只在城市还空着时顺带填上。手打新名字照样可以，
   // 参加后会成为「发现」条目收集进来。
   const pickOnceCinema = (option: VenueSearchOption) => {
-    updateOccurrence(0, {
+    // 共用电影院：选中同步到全部部，城市跟影院走。
+    updateSharedFilmField({
       cinema: option.name,
       city: option.city || form.occurrences[0]?.city,
     });
@@ -1994,7 +2040,8 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   const draftToOccurrence = (): Occurrence | null => {
     const isFilm = form.category === "Film";
     const filmOnce = isFilm && form.kind === "once" && (form.subType === "theatrical" || form.subType === "fan");
-    if (form.kind !== "yearly" && form.kind !== "multi" && !filmOnce) return null;
+    // 院线 / 影迷连看 v15 起每部直接成行，没有草稿行。
+    if (form.kind !== "yearly" && form.kind !== "multi") return null;
     const day = newOcc.day ? Number(newOcc.day) : undefined;
     if (day == null || day < 1 || day > 31) return null;
     if (isFilm && (form.kind === "multi" || filmOnce) && !newOcc.film.trim()) return null;
@@ -2207,8 +2254,12 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       // 又没有额外部时才走传闻的空 occurrences。
       const filmOnce = isFilm && (form.subType === "theatrical" || form.subType === "fan");
       if (filmOnce) {
-        const rows = effectiveOccurrences.filter((r) =>
-          Object.values(r).some((v) => v !== undefined && v !== "")
+        // 选了部数但没填的空行（只有共用日期 / 影院）不存；
+        // 第一部始终保留（片名不填用标题）。
+        const rows = effectiveOccurrences.filter(
+          (r, idx) =>
+            Object.values(r).some((v) => v !== undefined && v !== "") &&
+            (idx === 0 || filmRowHasContent(r))
         );
         occurrences = dated.length > 0 || rows.some((r) => r.film?.trim()) ? rows : [];
       } else {
@@ -4158,14 +4209,164 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     {sectionHead("time")}
                     {form.kind === "once" && (
                       <div className="py-2">
+                    {filmOnceForm ? (
+                      <>
+                    {/* v15 顺序（用户定）：先共用日期 + 地点
+                        （城市 + 电影院，只填一次）→ 再选几部
+                        电影 → 每部一行（片名 / 时刻 / 导演 /
+                        影厅，影厅各填）。 */}
+                    <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-date-row occ-shared-date-row">
+                      <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
+                      <input
+                        type="number" min={1} max={31}
+                        value={form.occurrences[0]?.day ?? ""}
+                        onChange={(e) => updateSharedFilmField({
+                          day: e.target.value ? Number(e.target.value) : undefined,
+                          month: form.occurrences[0]?.month ?? month + 1,
+                          year: form.occurrences[0]?.year ?? year,
+                        })}
+                        placeholder={STRINGS[lang].dayPh}
+                        className="w-14 outline-none text-sm bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
+                      />
+                      <select
+                        value={form.occurrences[0]?.month ?? month + 1}
+                        onChange={(e) => updateSharedFilmField({ month: Number(e.target.value), year: form.occurrences[0]?.year ?? year })}
+                        className="outline-none text-sm bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
+                      >
+                        {monthNames.map((n, i) => (
+                          <option key={n} value={i + 1}>{monthShort(lang, i)}</option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        value={form.occurrences[0]?.year ?? year}
+                        onChange={(e) => {
+                          const v = e.target.value ? Number(e.target.value) : undefined;
+                          updateSharedFilmField(v != null ? { year: v, month: form.occurrences[0]?.month ?? month + 1 } : { year: undefined });
+                        }}
+                        placeholder={STRINGS[lang].yearPh}
+                        className="w-20 outline-none text-sm bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
+                      />
+                      {form.occurrences[0]?.day != null && (
+                        <button type="button" onClick={() => updateSharedFilmField({ day: undefined })} className="text-muted px-1 shrink-0">×</button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-place-row occ-shared-place-row">
+                      <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
+                      <input
+                        value={form.occurrences[0]?.city ?? ""}
+                        onChange={(e) => updateSharedFilmField({ city: e.target.value || undefined })}
+                        placeholder={STRINGS[lang].cityPh}
+                        className="flex-1 min-w-[64px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                      />
+                      <VenueSearch
+                        value={form.occurrences[0]?.cinema ?? ""}
+                        onChange={(v) => updateSharedFilmField({ cinema: v || undefined })}
+                        onPick={pickOnceCinema}
+                        options={venueSearch.cinema}
+                        city={form.occurrences[0]?.city ?? form.city}
+                        kind="cinema"
+                        placeholder={form.subType === "fan" ? STRINGS[lang].venueSearchCinemaOrVenuePh : STRINGS[lang].venueSearchCinemaPh}
+                        className="flex-1 min-w-[100px]"
+                        inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                        onDeleteLibrary={deleteVenueSearchLibrary}
+                        onSaveOnline={saveOnlineVenueToLibrary}
+                      />
+                    </div>
+                    {/* 几部电影：先选数量，选几部出现几行。 */}
+                    <div className="film-count-row flex items-center gap-1.5 mt-2.5">
+                      <span className="occ-row-label film-count-label">{STRINGS[lang].filmCountLabel}：</span>
+                      {Array.from({ length: Math.max(5, form.occurrences.length) }, (_, k) => k + 1).map((n) => (
+                        <button
+                          key={n}
+                          type="button"
+                          onClick={() => setFilmCount(n)}
+                          className={`film-count-chip text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${Math.max(1, form.occurrences.length) === n ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                        >
+                          {lang === "zh" ? `${n}部` : n}
+                        </button>
+                      ))}
+                    </div>
+                    {/* 每部一行紧凑小字：序号 + 片名 + 时刻 +
+                        导演 + 影厅；规格 / 票价 / 开关在次行。 */}
+                    <div className="mt-1.5 space-y-1.5">
+                      {Array.from({ length: Math.max(1, form.occurrences.length) }, (_, i) => {
+                        const o = form.occurrences[i] ?? {};
+                        return (
+                          <div key={i} className="film-compact-block">
+                            <div className="film-compact-row flex items-center gap-1.5">
+                              <span className="film-compact-num">{i + 1}</span>
+                              <FilmSearch
+                                value={o.film ?? ""}
+                                onChange={(v) => updateOccurrence(i, { film: v || undefined })}
+                                onPick={(result) => pickSavedFilm(i, result)}
+                                placeholder={i === 0 ? STRINGS[lang].firstFilmPhShort : STRINGS[lang].filmNamePh}
+                                className="film-compact-name flex-1 min-w-0"
+                                inputClassName="w-full outline-none bg-white/70 rounded-md placeholder:text-muted focus:bg-white"
+                              />
+                              <input
+                                value={o.time ?? ""}
+                                onChange={(e) => updateOccurrence(i, { time: e.target.value || undefined })}
+                                placeholder={STRINGS[lang].timePh}
+                                className="film-compact-time outline-none bg-white/70 rounded-md placeholder:text-muted focus:bg-white"
+                              />
+                              <input
+                                value={o.director ?? ""}
+                                onChange={(e) => updateOccurrence(i, { director: e.target.value || undefined })}
+                                placeholder={STRINGS[lang].directorLabel}
+                                className="film-compact-director outline-none bg-white/70 rounded-md placeholder:text-muted focus:bg-white"
+                              />
+                              <input
+                                value={o.hall ?? ""}
+                                onChange={(e) => updateOccurrence(i, { hall: e.target.value || undefined })}
+                                placeholder={STRINGS[lang].hallShortPh}
+                                className="film-compact-hall outline-none bg-white/70 rounded-md placeholder:text-muted focus:bg-white"
+                              />
+                            </div>
+                            <div className="film-compact-sub flex items-center gap-1.5 flex-wrap">
+                              <input
+                                value={o.format ?? ""}
+                                onChange={(e) => updateOccurrence(i, { format: e.target.value || undefined })}
+                                placeholder={STRINGS[lang].formatPh}
+                                className="film-compact-format outline-none bg-white/70 rounded-md placeholder:text-muted focus:bg-white"
+                              />
+                              <input
+                                value={o.price ?? ""}
+                                onChange={(e) => updateOccurrence(i, { price: e.target.value || undefined })}
+                                placeholder={STRINGS[lang].priceLabel}
+                                className="film-compact-price outline-none bg-white/70 rounded-md placeholder:text-muted focus:bg-white"
+                              />
+                              {form.subType === "fan" ? (
+                                <>
+                                  <button type="button" onClick={() => o.isPremiere ? updateOccurrence(i, { isPremiere: undefined, cast: undefined }) : updateOccurrence(i, { isPremiere: true, isMeetup: undefined })} className={`film-compact-chip text-xs px-2 py-1 rounded-full border shrink-0 ${o.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70"}`}>{STRINGS[lang].premiere}</button>
+                                  <button type="button" onClick={() => o.isMeetup ? updateOccurrence(i, { isMeetup: undefined, cast: undefined }) : updateOccurrence(i, { isMeetup: true, isPremiere: undefined })} className={`film-compact-chip text-xs px-2 py-1 rounded-full border shrink-0 ${o.isMeetup ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70"}`}>{STRINGS[lang].meetup}</button>
+                                </>
+                              ) : (
+                                <>
+                                  <button type="button" onClick={() => o.isPremiere ? updateOccurrence(i, { isPremiere: undefined, cast: undefined }) : updateOccurrence(i, { isPremiere: true })} className={`film-compact-chip text-xs px-2 py-1 rounded-full border shrink-0 ${o.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70"}`}>{STRINGS[lang].premiereToggle}</button>
+                                  <button type="button" onClick={() => o.isGroupViewing ? updateOccurrence(i, { isGroupViewing: undefined, organizer: undefined }) : updateOccurrence(i, { isGroupViewing: true })} className={`film-compact-chip text-xs px-2 py-1 rounded-full border shrink-0 ${o.isGroupViewing ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70"}`}>{STRINGS[lang].groupViewingToggle}</button>
+                                </>
+                              )}
+                            </div>
+                            {(o.isPremiere || o.isMeetup) && (
+                              <input value={o.cast ?? ""} onChange={(e) => updateOccurrence(i, { cast: e.target.value || undefined })} placeholder={STRINGS[lang].castPh} className="film-compact-extra w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+                            )}
+                            {o.isGroupViewing && (
+                              <input value={o.organizer ?? ""} onChange={(e) => updateOccurrence(i, { organizer: e.target.value || undefined })} placeholder={STRINGS[lang].organizerPh} className="film-compact-extra w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                      </>
+                    ) : (
+                      <>
                     {/* 点日历某天进来时，这行已经预填了点的那天，
                         照样能改 — 没有“藏起 Date”这种特例了。 */}
                     <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-date-row">
                       <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
                       <input
-                        type="number"
-                        min={1}
-                        max={31}
+                        type="number" min={1} max={31}
                         value={form.occurrences[0]?.day ?? ""}
                         onChange={(e) => updateOccurrence(0, {
                           day: e.target.value ? Number(e.target.value) : undefined,
@@ -4204,19 +4405,11 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         <button onClick={() => removeOccurrence(0)} className="text-muted px-1 shrink-0">×</button>
                       )}
                     </div>
-                    {/* 展览的展期：单次活动可填结束日期，
-                        日历上只在开始日出现，展期写在
-                        小签第二行。不填结束日即单日活动；
-                        结束月小于开始月时按次年计（和
-                        电影节年份日期同一套 endDay /
-                        endMonth 模型）。 */}
                     {form.category === "Exhibition" && (
                       <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-date-row occ-end-row">
                         <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].endDateLabel}</span>
                         <input
-                          type="number"
-                          min={1}
-                          max={31}
+                          type="number" min={1} max={31}
                           value={form.occurrences[0]?.endDay ?? ""}
                           onChange={(e) => {
                             const v = e.target.value ? Number(e.target.value) : undefined;
@@ -4240,103 +4433,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         <span className="text-[11px] text-muted">{STRINGS[lang].endDateHint}</span>
                       </div>
                     )}
-                    {/* 第一部片名（院线 / 影迷）：标题可能是活动名
-                        （如「苏州资料馆跨年」）不是片名，所以第一部
-                        也能单独填片名，绑 occurrences[0].film；不填
-                        就用标题（旧数据 film 为空照常显示标题）。
-                        显示处一律 occ.film 优先、标题保留。 */}
-                    {form.category === "Film" && (form.subType === "theatrical" || form.subType === "fan") && (
-                      <div className="flex items-center gap-1.5 mt-2 occ-film-row">
-                        <span className="occ-row-label">{STRINGS[lang].filmRowLabel}：</span>
-                        <FilmSearch
-                          value={form.occurrences[0]?.film ?? ""}
-                          onChange={(v) => updateOccurrence(0, { film: v || undefined })}
-                          onPick={(result) => pickSavedFilm(0, result)}
-                          placeholder={STRINGS[lang].firstFilmPh}
-                          className="flex-1 min-w-0"
-                          inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                        />
-                      </div>
-                    )}
-                    {/* 院线 / 影迷地点行：城市、电影院、电影厅、
-                        规格 — 不用再去“具体信息”里填城市。影迷
-                        活动地点不一定是电影院，影厅可选。 */}
-                    {form.category === "Film" && (
-                      <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-place-row">
-                        <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
-                        <input
-                          value={form.occurrences[0]?.city ?? ""}
-                          onChange={(e) => updateOccurrence(0, { city: e.target.value || undefined })}
-                          placeholder={STRINGS[lang].cityPh}
-                          className="flex-1 min-w-[80px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                        />
-                        <VenueSearch
-                          value={form.occurrences[0]?.cinema ?? ""}
-                          onChange={(v) => updateOccurrence(0, { cinema: v || undefined })}
-                          onPick={pickOnceCinema}
-                          options={venueSearch.cinema}
-                          city={form.occurrences[0]?.city ?? form.city}
-                          kind="cinema"
-                          placeholder={form.subType === "fan" ? STRINGS[lang].venueSearchCinemaOrVenuePh : STRINGS[lang].venueSearchCinemaPh}
-                          className="flex-1 min-w-[100px]"
-                          inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                          onDeleteLibrary={deleteVenueSearchLibrary}
-                          onSaveOnline={saveOnlineVenueToLibrary}
-                        />
-                        <input
-                          value={form.occurrences[0]?.hall ?? ""}
-                          onChange={(e) => updateOccurrence(0, { hall: e.target.value || undefined })}
-                          placeholder={form.subType === "fan" ? STRINGS[lang].hallOptionalPh : STRINGS[lang].hallPh}
-                          className="flex-1 min-w-[80px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                        />
-                        <input
-                          value={form.occurrences[0]?.format ?? ""}
-                          onChange={(e) => updateOccurrence(0, { format: e.target.value || undefined })}
-                          placeholder={STRINGS[lang].formatPh}
-                          className="flex-1 min-w-[56px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                        />
-                      </div>
-                    )}
-                    {/* 院线 / 影迷连看：第一部在上面（片名行可填），
-                        这里加第二部、第三部…——每部一行，点开
-                        可改（片名+时刻/导演/时间/地点/票价），
-                        × 删除。新增部自动继承上一部的日期/城市/
-                        影院/影厅/规格，只填片名+时刻（C 方案）。 */}
-                    {form.category === "Film" && (form.subType === "theatrical" || form.subType === "fan") && (
-                      <div className="mt-1">
-                        {form.occurrences.length > 1 && (
-                          <div className="mt-2 space-y-1">
-                            {(occDrag?.group === "extraFilms" ? occDrag.order : occGroupIndices("extraFilms")).map((i, pos, arr) => {
-                              const o = form.occurrences[i];
-                              const date = occurrenceRangeLabelLang(o, lang);
-                              const parts = [o.film, date ? `${date}${o.year ? `, ${o.year}` : ""}` : "", o.cinema].filter(Boolean);
-                              return renderOccRow(
-                                "extraFilms",
-                                i,
-                                pos,
-                                arr.length,
-                                parts.join(" · ") || STRINGS[lang].noDateYetRow,
-                                renderFilmOccEditor(i, false),
-                                pos + 1
-                              );
-                            })}
-                          </div>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => { setShowDraft((v) => !v); if (!showDraft) setNewOcc(draftFromLastFilm()); }}
-                          className="w-full flex items-center gap-2 py-1.5 text-left"
-                        >
-                          <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].filmsStep}</span>
-                          <span className="text-xs text-ink truncate flex-1">{STRINGS[lang].addFilm}</span>
-                          <span className="text-muted text-base leading-none shrink-0">{showDraft ? "–" : "＋"}</span>
-                        </button>
-                        {showDraft && (
-                          <div className="mt-1">
-                            {renderFilmDraft(newOcc, setNewOcc, pickDraftFilm, pickDraftCinema, addOccurrence, STRINGS[lang].addShowBtn)}
-                          </div>
-                        )}
-                      </div>
+                      </>
                     )}
                     {/* 非电影单次：地点行 = 城市（短）+ 场馆，绑活动级
                         city / venue（原在具体信息，现归时间地点组）。 */}
@@ -4935,7 +5032,9 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     {sectionHead("details")}
                     <div className="pb-3">
                       {/* 导演 / 票价 / 首映礼 / 观影团：具体信息组（单次电影）。 */}
-                      {form.kind === "once" && (
+                      {/* 院线 / 影迷的导演 / 票价 / 开关已在每部
+                          行里（v15），具体信息不再重复第一部。 */}
+                      {form.kind === "once" && !filmOnceForm && (
                       <div className="occ-meta-wrap">
                     {/* 导演（院线 / 影迷）：标题行联网搜索选中
                         电影后自动填入，也可直接输入。 */}

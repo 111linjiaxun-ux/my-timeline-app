@@ -1431,3 +1431,45 @@
     margin-left: auto;
   }
 }
+
+/* ── v15 院线 / 影迷连看紧凑行 ──────────────────────
+   顺序：共用日期 + 地点（城市 + 电影院）→ 选几部 →
+   每部一行（序号 + 片名 + 时刻 + 导演 + 影厅，小字），
+   规格 / 票价 / 开关在次行。桌面同序、框更宽。 */
+.film-count-label { display: block; font-size: 13px; color: #5d646e; white-space: nowrap; }
+.film-compact-row { display: grid; grid-template-columns: 20px minmax(140px, 1fr) 76px 130px 84px; gap: 6px; align-items: center; }
+.film-compact-num { font-family: "Italiana", serif; font-size: 15px; color: #8a8f98; text-align: center; }
+.film-compact-row input { font-size: 13px; min-height: 36px; padding: 6px 8px; width: 100%; min-width: 0; }
+.film-compact-sub { margin: 4px 0 0 26px; }
+.film-compact-sub input { font-size: 13px; min-height: 32px; padding: 5px 8px; }
+.film-compact-format { width: 64px; }
+.film-compact-price { width: 76px; }
+.film-compact-chip { min-height: 32px; }
+.film-compact-extra { margin: 4px 0 0 26px; width: calc(100% - 26px); }
+@media (max-width: 767px) {
+  /* 共用日期行：标签 + 日 + 月 + 年 + ×，不拉散 */
+  .tag-form .occ-shared-date-row {
+    grid-template-columns: 40px 48px 72px 84px 24px !important;
+    justify-content: start;
+  }
+  /* 共用地点行：标签 + 城市短框 + 电影院（影厅在每部行） */
+  .tag-form .occ-shared-place-row {
+    grid-template-columns: 40px 72px minmax(0, 1fr) !important;
+  }
+  .tag-form .film-count-label { width: auto; flex: 0 0 auto; }
+  .film-count-chip { min-width: 44px; }
+  /* 每部一行：片名弹性，时刻 64 / 导演 72 / 影厅 56，小字 */
+  .film-compact-row { grid-template-columns: 16px minmax(0, 1fr) 60px 84px 52px; gap: 5px; }
+  .film-compact-row input { font-size: 13px !important; min-height: 38px; padding: 6px 6px; }
+  .film-compact-sub { margin-left: 21px; }
+  .film-compact-sub input { font-size: 13px !important; min-height: 34px; padding: 5px 6px; }
+  .film-compact-extra { margin-left: 21px; width: calc(100% - 21px); }
+}
+
+@media (max-width: 767px) {
+  /* 次行不吃 chips 等宽网格：小开关按内容宽 */
+  .tag-form .film-compact-sub { display: flex !important; flex-wrap: nowrap !important; justify-content: flex-start; }
+  .tag-form .film-compact-sub > button { width: auto !important; flex: 0 0 auto; min-height: 34px; padding: 4px 10px; font-size: 12px; }
+  .tag-form .film-count-row { display: flex !important; flex-wrap: nowrap !important; }
+  .tag-form .film-count-row > button { width: auto !important; flex: 0 0 auto; }
+}
