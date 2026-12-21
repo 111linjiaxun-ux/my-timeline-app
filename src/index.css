@@ -1033,12 +1033,12 @@
    语言（primary 跟随语言切换，secondary 英文小字隐藏）。
    桌面版 chips 布局不变。 */
 @media (max-width: 767px) {
-  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center):not(.occ-date-row):not(.occ-place-row):not(.occ-toggle-row) {
+  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center):not(.occ-date-row):not(.occ-place-row):not(.occ-toggle-row):not(.occ-price-premiere-row):not(.occ-editor-date-row) {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
   }
-  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center):not(.occ-date-row):not(.occ-place-row):not(.occ-toggle-row) > button {
+  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center):not(.occ-date-row):not(.occ-place-row):not(.occ-toggle-row):not(.occ-price-premiere-row):not(.occ-editor-date-row) > button {
     width: 100%;
     min-height: 42px;
     display: flex;
@@ -1052,7 +1052,7 @@
     word-break: break-word;
   }
   /* 胶囊里的第二语言小字（FILM / PERFORMANCE 等）手机下省略 */
-  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center):not(.occ-date-row):not(.occ-place-row):not(.occ-toggle-row) > button > span.font-mono {
+  .tag-form .flex.flex-wrap.gap-1\.5:not(.items-center):not(.occ-date-row):not(.occ-place-row):not(.occ-toggle-row):not(.occ-price-premiere-row):not(.occ-editor-date-row) > button > span.font-mono {
     display: none;
   }
 }
@@ -1359,5 +1359,75 @@
   }
   .tag-form .occ-meta-wrap .occ-toggle-row {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+/* ── 手机连看场次编辑收紧（2026-12-20，C 方案）──
+   已保存行展开 + 添加电影草稿共用 .occ-editor：
+   片名+时刻 / 导演短框 / 时间：日月年 / 地点：城市+
+   电影院+影厅+规格 / 票价+首映礼+收起小文字。
+   显式排除 chips 网格规则（行都带 items-center，
+   且类名独立，不靠 :not 猜）。 */
+.occ-director-short { width: 180px; max-width: 60%; }
+.occ-price-input { width: 118px; }
+@media (max-width: 767px) {
+  .tag-form .occ-editor .occ-editor-date-row {
+    display: grid !important;
+    flex-wrap: nowrap !important;
+    grid-template-columns: 40px 48px 72px 84px !important;
+    gap: 6px;
+    align-items: center;
+    justify-content: start;
+  }
+  .tag-form .occ-editor .occ-editor-date-row > input,
+  .tag-form .occ-editor .occ-editor-date-row > select {
+    width: 100%;
+    min-width: 0;
+    text-align: center;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .tag-form .occ-editor .occ-place-row {
+    display: grid !important;
+    flex-wrap: nowrap !important;
+    grid-template-columns: 40px 56px minmax(0, 1fr) 52px 44px !important;
+    gap: 6px;
+    align-items: center;
+  }
+  .tag-form .occ-editor .occ-place-row > input,
+  .tag-form .occ-editor .occ-place-row .venue-search,
+  .tag-form .occ-editor .occ-place-row .venue-search input {
+    width: 100%;
+    min-width: 0;
+    padding-left: 6px;
+    padding-right: 6px;
+  }
+  .tag-form .occ-editor .occ-price-premiere-row {
+    display: flex !important;
+    flex-wrap: nowrap !important;
+    gap: 8px;
+    align-items: center;
+  }
+  .tag-form .occ-editor .occ-price-input {
+    width: 118px;
+    flex: 0 0 118px;
+  }
+  .tag-form .occ-editor .occ-director-short {
+    width: 180px;
+    max-width: 62%;
+  }
+  .tag-form .occ-collapse-btn {
+    min-height: 32px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 767px) {
+  .tag-form .occ-editor .occ-price-premiere-row > button {
+    width: auto !important;
+    min-height: 42px;
+  }
+  .tag-form .occ-editor .occ-price-premiere-row > .occ-collapse-btn {
+    margin-left: auto;
   }
 }

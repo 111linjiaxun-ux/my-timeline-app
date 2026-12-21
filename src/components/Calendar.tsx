@@ -349,6 +349,8 @@ type OccDraft = {
   cast: string;
   /** Film rows only: the film's director (optional). */
   director: string;
+  /** Film rows only: screening format （规格）. */
+  format: string;
 };
 
 const emptyDraft = (month: number, year: number, day = ""): OccDraft => ({
@@ -367,6 +369,7 @@ const emptyDraft = (month: number, year: number, day = ""): OccDraft => ({
   isPremiere: false,
   cast: "",
   director: "",
+  format: "",
 });
 
 /** 小日历点选日期用的“一天”。 */
@@ -1595,7 +1598,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       一致）；电影节影片行只填影院名，电影节城市不动。 */
   const pickSavedCinema = (i: number, option: VenueSearchOption, festival: boolean) => {
     if (festival) {
-      updateOccurrence(i, { cinema: option.name });
+      updateOccurrence(i, { cinema: option.name, city: form.occurrences[i]?.city || option.city });
     } else {
       updateOccurrence(i, { cinema: option.name, city: option.city || form.occurrences[i]?.city });
     }
@@ -1624,7 +1627,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     setNewOcc((d) => ({ ...d, cinema: option.name, city: option.city || d.city }));
   };
   const pickFilmCinema = (option: VenueSearchOption) => {
-    setNewFilm((d) => ({ ...d, cinema: option.name }));
+    setNewFilm((d) => ({ ...d, cinema: option.name, city: d.city || option.city || "" }));
   };
 
   // ── 电影联网搜索（FilmSearch）选中结果后回填 ────────
@@ -1697,6 +1700,21 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     });
   };
 
+  /** 连看默认共用（C 方案）：打开「添加电影」时，草稿自动
+   *  带上最后一部的日期 / 城市 / 影院 / 影厅 / 规格，
+   *  只需填片名和开场时间；不一样就单独改。 */
+  const draftFromLastFilm = (): OccDraft => {
+    const last = [...form.occurrences].reverse().find((o) => o.film || o.cinema);
+    if (!last) return emptyDraft(month + 1, year);
+    return {
+      ...emptyDraft(last.month ?? month + 1, last.year ?? year, last.day ? String(last.day) : ""),
+      city: last.city ?? "",
+      cinema: last.cinema ?? "",
+      hall: last.hall ?? "",
+      format: last.format ?? "",
+    };
+  };
+
   /** Add the draft row to the occurrences list (多场 / 每年).
    *  Film rows need a film name; other multi rows need a day;
    *  yearly pinned rows need a day. A range end must not precede
@@ -1766,6 +1784,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       isPremiere: isFilm && newOcc.isPremiere ? true : undefined,
       cast: isFilm && newOcc.isPremiere ? newOcc.cast.trim() || undefined : undefined,
       director: isFilm ? newOcc.director.trim() || undefined : undefined,
+      format: isFilm ? newOcc.format.trim() || undefined : undefined,
       // 票价跟行走：每场 / 每部电影一个价。电影节的 plain
       // 年份日期行（没有影片）不带价 — 价在影片行上。
       price: isFilm && form.kind === "yearly" ? undefined : newOcc.price.trim() || undefined,
@@ -1776,10 +1795,15 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     // Workshop 系列 sessions usually share time / city /
     // venue / price — keep them in the draft so the next
     // session is one date away. Other rows start blank.
+    // 连看默认共用：电影多场加完一部，下一部的草稿自动带上
+    // 这一部的日期 / 城市 / 影院 / 影厅 / 规格，只需填片名
+    // 和开场时间；哪部不一样就单独改那一行（C 方案）。
     setNewOcc((d) =>
       form.category === "Workshop" && form.kind === "multi"
         ? { ...emptyDraft(d.month, d.year), time: d.time, city: d.city, venue: d.venue, price: d.price }
-        : { ...emptyDraft(d.month, d.year), film: "", time: "", cinema: "", hall: "", city: "", venue: "" }
+        : isFilm && form.kind === "multi"
+          ? { ...emptyDraft(d.month, d.year, d.day), city: d.city, cinema: d.cinema, hall: d.hall, format: d.format }
+          : { ...emptyDraft(d.month, d.year), film: "", time: "", cinema: "", hall: "", city: "", venue: "" }
     );
   };
 
@@ -1808,11 +1832,14 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       isPremiere: newFilm.isPremiere ? true : undefined,
       cast: newFilm.isPremiere ? newFilm.cast.trim() || undefined : undefined,
       director: newFilm.director.trim() || undefined,
+      format: newFilm.format.trim() || undefined,
+      city: newFilm.city.trim() || undefined,
       // 票价跟影片走：电影节的价是按具体电影分的。
       price: newFilm.price.trim() || undefined,
     };
     setForm((f) => ({ ...f, occurrences: [...f.occurrences, occ] }));
-    setNewFilm((d) => ({ ...emptyDraft(d.month, d.year), film: "", time: "", cinema: "", hall: "" }));
+    // 连看默认共用：下一部继承日期 / 城市 / 影院 / 影厅 / 规格。
+    setNewFilm((d) => ({ ...emptyDraft(d.month, d.year, d.day), city: d.city, cinema: d.cinema, hall: d.hall, format: d.format }));
   };
 
   /** Recurrence is a multi-select: toggling a month chip updates
@@ -2512,19 +2539,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     if (form.kind === "multi") {
       const rows = form.occurrences.map((o, i) => {
         const date = occurrenceRangeLabelLang(o, lang);
-        const parts = [
-          o.film,
-          o.director ? `${STRINGS[lang].directorLabel} ${o.director}` : "",
-          o.isPremiere ? STRINGS[lang].premiereMarker : "",
-          date ? `${date}${o.year ? `, ${o.year}` : ""}` : "",
-          o.time,
-          o.price ? priceWithYen(o.price) : "",
-          o.cinema,
-          o.hall,
-          o.venue,
-          o.cast ? `Cast ${o.cast}` : "",
-          o.city,
-        ].filter(Boolean);
+        const parts = [o.film, date ? `${date}${o.year ? `, ${o.year}` : ""}` : "", o.cinema].filter(Boolean);
         return {
           label: `${STRINGS[lang].showLabel} ${i + 1}`,
           value: parts.join(" · ") || STRINGS[lang].noDateYetRow,
@@ -2703,7 +2718,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     <button
       type="button"
       onClick={() => setExpandedOcc(null)}
-      className="text-xs font-bold text-ink bg-white/70 rounded-full shadow-soft font-mono uppercase px-2.5 py-1.5 shrink-0"
+      className="occ-collapse-btn text-xs text-muted underline underline-offset-2 px-1 py-1 shrink-0"
     >
       {STRINGS[lang].collapseRow}
     </button>
@@ -2716,8 +2731,13 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   const renderFilmOccEditor = (i: number, festival: boolean) => {
     const o = form.occurrences[i];
     if (!o) return null;
+    // 连看收紧排版（2026-12-20）：片名+时刻一行；导演短框
+    // 一行；「时间：」日/月/年小框一行（时刻已在片名行）；
+    // 「地点：」城市（短）+电影院+影厅+规格一行；票价+
+    // 首映礼/见面会+收起（小文字）一行。手机 grid 对齐，
+    // 桌面 flex 同序不 regress。
     return (
-      <div className="mt-1.5 space-y-1.5 rounded-md bg-white/40 px-2 py-2">
+      <div className="occ-editor mt-1.5 space-y-1.5 rounded-md bg-white/40 px-2 py-2">
         <div className="flex items-center gap-1.5">
           <FilmSearch
             value={o.film ?? ""}
@@ -2731,59 +2751,57 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
             value={o.time ?? ""}
             onChange={(e) => updateOccurrence(i, { time: e.target.value || undefined })}
             placeholder={STRINGS[lang].timePh}
-            className="w-16 outline-none text-sm bg-white/70 rounded-md px-2 py-2 placeholder:text-muted focus:bg-white"
+            className="w-16 shrink-0 outline-none text-sm bg-white/70 rounded-md px-2 py-2 placeholder:text-muted focus:bg-white"
           />
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5">
           <input
             value={o.director ?? ""}
             onChange={(e) => updateOccurrence(i, { director: e.target.value || undefined })}
             placeholder={STRINGS[lang].directorPh}
-            className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+            className="occ-director-short outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
           />
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() =>
-              o.isPremiere
-                ? updateOccurrence(i, { isPremiere: undefined, cast: undefined })
-                : updateOccurrence(i, { isPremiere: true, isMeetup: undefined })
-            }
-            className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${o.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+        <div className="flex items-center gap-1.5 flex-wrap occ-date-row occ-editor-date-row">
+          <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
+          <input
+            type="number" min={1} max={31}
+            value={o.day ?? ""}
+            onChange={(e) => updateOccurrence(i, { day: e.target.value ? Number(e.target.value) : undefined, month: o.month ?? month + 1, year: o.year ?? year })}
+            placeholder={STRINGS[lang].dayPh}
+            className={occInputCls}
+          />
+          <select
+            value={o.month ?? month + 1}
+            onChange={(e) => updateOccurrence(i, { month: Number(e.target.value), year: o.year ?? year })}
+            className={occInputCls}
           >
-            {STRINGS[lang].premiereToggle}
-          </button>
-          {o.isMeetup && (
-            <button
-              type="button"
-              onClick={() => updateOccurrence(i, { isMeetup: undefined, cast: undefined })}
-              className="text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border bg-ink text-white border-ink"
-            >
-              {STRINGS[lang].meetup}
-            </button>
-          )}
-          {(o.isPremiere || o.isMeetup) && (
-            <input
-              value={o.cast ?? ""}
-              onChange={(e) => updateOccurrence(i, { cast: e.target.value || undefined })}
-              placeholder={STRINGS[lang].castPh}
-              className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-            />
-          )}
+            {monthNames.map((n, mi) => (
+              <option key={n} value={mi + 1}>{monthShort(lang, mi)}</option>
+            ))}
+          </select>
+          <input
+            type="number"
+            value={o.year ?? year}
+            onChange={(e) => updateOccurrence(i, { year: e.target.value ? Number(e.target.value) : undefined })}
+            placeholder={STRINGS[lang].yearPh}
+            className={occInputCls}
+          />
         </div>
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {occDateFields(i)}
+        <div className="flex items-center gap-1.5 flex-wrap occ-place-row">
+          <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
+          <input
+            value={o.city ?? ""}
+            onChange={(e) => updateOccurrence(i, { city: e.target.value || undefined })}
+            placeholder={STRINGS[lang].cityPh}
+            className={occInputCls}
+          />
           <VenueSearch
             value={o.cinema ?? ""}
-            onChange={(v) =>
-              festival
-                ? updateOccurrence(i, { cinema: v || undefined })
-                : updateOccurrence(i, { cinema: v || undefined, city: undefined })
-            }
+            onChange={(v) => updateOccurrence(i, { cinema: v || undefined })}
             onPick={(option) => pickSavedCinema(i, option, festival)}
             options={venueSearch.cinema}
-            city={festival ? form.city : o.city || form.city}
+            city={o.city || form.city}
             kind="cinema"
             placeholder={STRINGS[lang].venueSearchCinemaPh}
             className="flex-1 min-w-[100px]"
@@ -2795,24 +2813,53 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
             value={o.hall ?? ""}
             onChange={(e) => updateOccurrence(i, { hall: e.target.value || undefined })}
             placeholder={STRINGS[lang].hallPh}
-            className={`flex-1 min-w-[80px] ${occInputCls}`}
+            className={occInputCls}
           />
-          {!festival && (
-            <input
-              value={o.city ?? ""}
-              onChange={(e) => updateOccurrence(i, { city: e.target.value || undefined })}
-              placeholder={STRINGS[lang].cityOptionalPh}
-              className={`w-20 ${occInputCls}`}
-            />
-          )}
+          <input
+            value={o.format ?? ""}
+            onChange={(e) => updateOccurrence(i, { format: e.target.value || undefined })}
+            placeholder={STRINGS[lang].formatPh}
+            className={occInputCls}
+          />
+        </div>
+        <div className="flex items-center gap-1.5 flex-wrap occ-price-premiere-row">
           <input
             value={o.price ?? ""}
             onChange={(e) => updateOccurrence(i, { price: e.target.value || undefined })}
             placeholder={STRINGS[lang].priceOptionalPh}
-            className={`w-20 ${occInputCls}`}
+            className={`occ-price-input ${occInputCls}`}
           />
+          <button
+            type="button"
+            onClick={() =>
+              o.isPremiere
+                ? updateOccurrence(i, { isPremiere: undefined, cast: undefined })
+                : updateOccurrence(i, { isPremiere: true, isMeetup: undefined })
+            }
+            className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${o.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+          >
+            {STRINGS[lang].premiereToggle}
+          </button>
+          {o.isMeetup && (
+            <button
+              type="button"
+              onClick={() => updateOccurrence(i, { isMeetup: undefined, cast: undefined })}
+              className="text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border bg-ink text-white border-ink shrink-0"
+            >
+              {STRINGS[lang].meetup}
+            </button>
+          )}
+          <span className="flex-1" />
           {occCollapseBtn}
         </div>
+        {(o.isPremiere || o.isMeetup) && (
+          <input
+            value={o.cast ?? ""}
+            onChange={(e) => updateOccurrence(i, { cast: e.target.value || undefined })}
+            placeholder={STRINGS[lang].castPh}
+            className="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+          />
+        )}
       </div>
     );
   };
@@ -4433,19 +4480,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         {(occDrag?.group === "shows" ? occDrag.order : occGroupIndices("shows")).map((i, pos, arr) => {
                           const o = form.occurrences[i];
                           const date = occurrenceRangeLabelLang(o, lang);
-                          const parts = [
-                            o.film,
-                            o.director ? `${STRINGS[lang].directorLabel} ${o.director}` : "",
-                            o.isPremiere ? STRINGS[lang].premiereMarker : "",
-                            date ? `${date}${o.year ? `, ${o.year}` : ""}` : "",
-                            o.time,
-                            o.price ? priceWithYen(o.price) : "",
-                            o.cinema,
-                            o.hall,
-                            o.venue,
-                            o.cast ? `Cast ${o.cast}` : "",
-                            o.city,
-                          ].filter(Boolean);
+                          const parts = [o.film, date ? `${date}${o.year ? `, ${o.year}` : ""}` : "", o.cinema].filter(Boolean);
                           return renderOccRow(
                             "shows",
                             i,
@@ -4460,7 +4495,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                       {/* ＋ 添加场次 / 电影：点开才露出框，一次加一场 */}
                       <button
                         type="button"
-                        onClick={() => { setShowDraft((v) => !v); if (!showDraft) setNewOcc(emptyDraft(month + 1, year)); }}
+                        onClick={() => { setShowDraft((v) => !v); if (!showDraft) setNewOcc(form.category === "Film" ? draftFromLastFilm() : emptyDraft(month + 1, year)); }}
                         className="w-full flex items-center gap-2 py-1.5 text-left"
                       >
                         <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{form.category === "Film" ? STRINGS[lang].filmsStep : STRINGS[lang].showsStep}</span>
@@ -4468,53 +4503,42 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         <span className="text-muted text-base leading-none shrink-0">{showDraft ? "–" : "＋"}</span>
                       </button>
                       {showDraft && (
-                      <div className="mt-2 space-y-1.5">
-                      {form.category === "Film" && (
-                        <div className="flex items-center gap-1.5">
-                          <FilmSearch
-                            value={newOcc.film}
-                            onChange={(v) => setNewOcc({ ...newOcc, film: v })}
-                            onPick={pickDraftFilm}
-                            placeholder={STRINGS[lang].filmNamePh}
-                            className="flex-1 min-w-0"
-                            inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                          />
-                          <input
-                            value={newOcc.time}
-                            onChange={(e) => setNewOcc({ ...newOcc, time: e.target.value })}
-                            placeholder={STRINGS[lang].timePh}
-                            className="w-16 outline-none text-sm bg-white/70 rounded-md px-2 py-2 placeholder:text-muted focus:bg-white"
-                          />
-                        </div>
-                      )}
-                      {/* 首映礼 / 见面会场次：电影节 / 影展里有些场次
-                          是主创到场的首映 — 开关打开才露出 Cast
-                          那一行，没开就不存。 */}
-                      {form.category === "Film" && (
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => setNewOcc({ ...newOcc, isPremiere: !newOcc.isPremiere })}
-                            className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${newOcc.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
-                          >
-                            {STRINGS[lang].premiereToggle}
-                          </button>
-                          <input
-                            value={newOcc.director}
-                            onChange={(e) => setNewOcc({ ...newOcc, director: e.target.value })}
-                            placeholder={STRINGS[lang].directorPh}
-                            className="flex-1 min-w-[120px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                          />
+                      <div className="mt-2">
+                      {form.category === "Film" ? (
+                        <div className="occ-editor space-y-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <FilmSearch value={newOcc.film} onChange={(v) => setNewOcc({ ...newOcc, film: v })} onPick={pickDraftFilm} placeholder={STRINGS[lang].filmNamePh} className="flex-1 min-w-0" inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+                            <input value={newOcc.time} onChange={(e) => setNewOcc({ ...newOcc, time: e.target.value })} placeholder={STRINGS[lang].timePh} className="w-16 shrink-0 outline-none text-sm bg-white/70 rounded-md px-2 py-2 placeholder:text-muted focus:bg-white" />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input value={newOcc.director} onChange={(e) => setNewOcc({ ...newOcc, director: e.target.value })} placeholder={STRINGS[lang].directorPh} className="occ-director-short outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap occ-date-row occ-editor-date-row">
+                            <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
+                            <input type="number" min={1} max={31} value={newOcc.day} onChange={(e) => setNewOcc({ ...newOcc, day: e.target.value })} placeholder={STRINGS[lang].dayPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                            <select value={newOcc.month} onChange={(e) => setNewOcc({ ...newOcc, month: Number(e.target.value) })} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5">
+                              {monthNames.map((n, mi) => (<option key={n} value={mi + 1}>{monthShort(lang, mi)}</option>))}
+                            </select>
+                            <input type="number" value={newOcc.year} onChange={(e) => setNewOcc({ ...newOcc, year: e.target.value ? Number(e.target.value) : year })} placeholder={STRINGS[lang].yearPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap occ-place-row">
+                            <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
+                            <input value={newOcc.city} onChange={(e) => setNewOcc({ ...newOcc, city: e.target.value })} placeholder={STRINGS[lang].cityPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                            <VenueSearch value={newOcc.cinema} onChange={(v) => setNewOcc({ ...newOcc, cinema: v })} onPick={pickDraftCinema} options={venueSearch.cinema} city={newOcc.city || form.city} kind="cinema" placeholder={STRINGS[lang].venueSearchCinemaPh} className="flex-1 min-w-[100px]" inputClassName="w-full outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" onDeleteLibrary={deleteVenueSearchLibrary} onSaveOnline={saveOnlineVenueToLibrary} />
+                            <input value={newOcc.hall} onChange={(e) => setNewOcc({ ...newOcc, hall: e.target.value })} placeholder={STRINGS[lang].hallPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                            <input value={newOcc.format} onChange={(e) => setNewOcc({ ...newOcc, format: e.target.value })} placeholder={STRINGS[lang].formatPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap occ-price-premiere-row">
+                            <input value={newOcc.price} onChange={(e) => setNewOcc({ ...newOcc, price: e.target.value })} placeholder={STRINGS[lang].priceOptionalPh} className="occ-price-input outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                            <button type="button" onClick={() => setNewOcc({ ...newOcc, isPremiere: !newOcc.isPremiere })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${newOcc.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].premiereToggle}</button>
+                            <span className="flex-1" />
+                            <button onClick={addOccurrence} className="text-xs font-bold text-ink bg-white/70 rounded-full shadow-soft font-mono uppercase px-2.5 py-1.5 shrink-0">{STRINGS[lang].addShowBtn}</button>
+                          </div>
                           {newOcc.isPremiere && (
-                            <input
-                              value={newOcc.cast}
-                              onChange={(e) => setNewOcc({ ...newOcc, cast: e.target.value })}
-                              placeholder={STRINGS[lang].castPh}
-                              className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                            />
+                            <input value={newOcc.cast} onChange={(e) => setNewOcc({ ...newOcc, cast: e.target.value })} placeholder={STRINGS[lang].castPh} className="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
                           )}
                         </div>
-                      )}
+                      ) : (
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <select
                           value={newOcc.month}
@@ -4541,30 +4565,6 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                           placeholder={STRINGS[lang].yearPh}
                           className="w-16 outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
                         />
-                        {form.category === "Film" ? (
-                          <>
-                            <VenueSearch
-                              value={newOcc.cinema}
-                              onChange={(v) => setNewOcc({ ...newOcc, cinema: v, city: "" })}
-                              onPick={pickDraftCinema}
-                              options={venueSearch.cinema}
-                              city={newOcc.city || form.city}
-                              kind="cinema"
-                              placeholder={STRINGS[lang].venueSearchCinemaPh}
-                              className="flex-1 min-w-[100px]"
-                              inputClassName="w-full outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
-                              onDeleteLibrary={deleteVenueSearchLibrary}
-                              onSaveOnline={saveOnlineVenueToLibrary}
-                            />
-                            <input
-                              value={newOcc.hall}
-                              onChange={(e) => setNewOcc({ ...newOcc, hall: e.target.value })}
-                              placeholder={STRINGS[lang].hallPh}
-                              className="flex-1 min-w-[80px] outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
-                            />
-                          </>
-                        ) : (
-                          <>
                             <input
                               value={newOcc.time}
                               onChange={(e) => setNewOcc({ ...newOcc, time: e.target.value })}
@@ -4596,8 +4596,6 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                                 onSaveOnline={saveOnlineVenueToLibrary}
                               />
                             )}
-                          </>
-                        )}
                         <input
                           value={newOcc.price}
                           onChange={(e) => setNewOcc({ ...newOcc, price: e.target.value })}
@@ -4606,6 +4604,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         />
                         <button onClick={addOccurrence} className="text-xs font-bold text-ink bg-white/70 rounded-full shadow-soft font-mono uppercase px-2 py-1.5 shrink-0">{STRINGS[lang].addShowBtn}</button>
                       </div>
+                      )}
                       </div>
                       )}
                       {/* 点选日期：巡演 / 体育多场——不用一场一场加，
@@ -4722,17 +4721,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                           {(occDrag?.group === "films" ? occDrag.order : occGroupIndices("films")).map((i, pos, arr) => {
                             const o = form.occurrences[i];
                             const date = occurrenceRangeLabelLang(o, lang);
-                            const parts = [
-                              o.film,
-                              o.director ? `${STRINGS[lang].directorLabel} ${o.director}` : "",
-                              o.isPremiere ? STRINGS[lang].premiereMarker : "",
-                              date ? `${date}${o.year ? `, ${o.year}` : ""}` : "",
-                              o.time,
-                              o.price ? priceWithYen(o.price) : "",
-                              o.cinema,
-                              o.hall,
-                              o.cast ? `Cast ${o.cast}` : "",
-                            ].filter(Boolean);
+                            const parts = [o.film, date ? `${date}${o.year ? `, ${o.year}` : ""}` : "", o.cinema].filter(Boolean);
                             return renderOccRow(
                               "films",
                               i,
@@ -4746,7 +4735,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                       )}
                       <button
                         type="button"
-                        onClick={() => { setShowFilmDraft((v) => !v); if (!showFilmDraft) setNewFilm(emptyDraft(month + 1, year)); }}
+                        onClick={() => { setShowFilmDraft((v) => !v); if (!showFilmDraft) setNewFilm(draftFromLastFilm()); }}
                         className="w-full flex items-center gap-2 py-1.5 text-left"
                       >
                         <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted shrink-0">{STRINGS[lang].filmsStep}</span>
@@ -4754,101 +4743,39 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         <span className="text-muted text-base leading-none shrink-0">{showFilmDraft ? "–" : "＋"}</span>
                       </button>
                       {showFilmDraft && (
-                      <div className="space-y-1.5 pt-1">
-                        <div className="flex items-center gap-1.5">
-                          <FilmSearch
-                            value={newFilm.film}
-                            onChange={(v) => setNewFilm({ ...newFilm, film: v })}
-                            onPick={pickFestivalFilm}
-                            placeholder={STRINGS[lang].filmNamePh}
-                            className="flex-1 min-w-0"
-                            inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                          />
-                          <input
-                            value={newFilm.time}
-                            onChange={(e) => setNewFilm({ ...newFilm, time: e.target.value })}
-                            placeholder={STRINGS[lang].timePh}
-                            className="w-16 outline-none text-sm bg-white/70 rounded-md px-2 py-2 placeholder:text-muted focus:bg-white"
-                          />
-                        </div>
-                        {/* 首映礼 / 见面会场次：电影节里有些场次是
-                            主创到场的首映 — 开关打开才露出 Cast
-                            那一行，没开就不存。 */}
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => setNewFilm({ ...newFilm, isPremiere: !newFilm.isPremiere })}
-                            className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${newFilm.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
-                          >
-                            {STRINGS[lang].premiereToggle}
-                          </button>
-                          <input
-                            value={newFilm.director}
-                            onChange={(e) => setNewFilm({ ...newFilm, director: e.target.value })}
-                            placeholder={STRINGS[lang].directorPh}
-                            className="flex-1 min-w-[120px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                          />
+                      <div className="pt-1">
+                        <div className="occ-editor space-y-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <FilmSearch value={newFilm.film} onChange={(v) => setNewFilm({ ...newFilm, film: v })} onPick={pickFestivalFilm} placeholder={STRINGS[lang].filmNamePh} className="flex-1 min-w-0" inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+                            <input value={newFilm.time} onChange={(e) => setNewFilm({ ...newFilm, time: e.target.value })} placeholder={STRINGS[lang].timePh} className="w-16 shrink-0 outline-none text-sm bg-white/70 rounded-md px-2 py-2 placeholder:text-muted focus:bg-white" />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <input value={newFilm.director} onChange={(e) => setNewFilm({ ...newFilm, director: e.target.value })} placeholder={STRINGS[lang].directorPh} className="occ-director-short outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap occ-date-row occ-editor-date-row">
+                            <span className="occ-row-label">{STRINGS[lang].timeRowLabel}：</span>
+                            <input type="number" min={1} max={31} value={newFilm.day} onChange={(e) => setNewFilm({ ...newFilm, day: e.target.value })} placeholder={STRINGS[lang].dayPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                            <select value={newFilm.month} onChange={(e) => setNewFilm({ ...newFilm, month: Number(e.target.value) })} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5">
+                              {monthNames.map((n, mi) => (<option key={n} value={mi + 1}>{monthShort(lang, mi)}</option>))}
+                            </select>
+                            <input type="number" value={newFilm.year} onChange={(e) => setNewFilm({ ...newFilm, year: e.target.value ? Number(e.target.value) : year })} placeholder={STRINGS[lang].yearPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap occ-place-row">
+                            <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
+                            <input value={newFilm.city} onChange={(e) => setNewFilm({ ...newFilm, city: e.target.value })} placeholder={STRINGS[lang].cityPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                            <VenueSearch value={newFilm.cinema} onChange={(v) => setNewFilm({ ...newFilm, cinema: v })} onPick={pickFilmCinema} options={venueSearch.cinema} city={newFilm.city || form.city} kind="cinema" placeholder={STRINGS[lang].venueSearchCinemaPh} className="flex-1 min-w-[100px]" inputClassName="w-full outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" onDeleteLibrary={deleteVenueSearchLibrary} onSaveOnline={saveOnlineVenueToLibrary} />
+                            <input value={newFilm.hall} onChange={(e) => setNewFilm({ ...newFilm, hall: e.target.value })} placeholder={STRINGS[lang].hallPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                            <input value={newFilm.format} onChange={(e) => setNewFilm({ ...newFilm, format: e.target.value })} placeholder={STRINGS[lang].formatPh} className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap occ-price-premiere-row">
+                            <input value={newFilm.price} onChange={(e) => setNewFilm({ ...newFilm, price: e.target.value })} placeholder={STRINGS[lang].priceOptionalPh} className="occ-price-input outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
+                            <button type="button" onClick={() => setNewFilm({ ...newFilm, isPremiere: !newFilm.isPremiere })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${newFilm.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].premiereToggle}</button>
+                            <span className="flex-1" />
+                            <button onClick={addFilmOccurrence} className="text-xs font-bold text-ink bg-white/70 rounded-full shadow-soft font-mono uppercase px-2.5 py-1.5 shrink-0">{STRINGS[lang].addFilmBtn}</button>
+                          </div>
                           {newFilm.isPremiere && (
-                            <input
-                              value={newFilm.cast}
-                              onChange={(e) => setNewFilm({ ...newFilm, cast: e.target.value })}
-                              placeholder={STRINGS[lang].castPh}
-                              className="flex-1 min-w-[140px] outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                            />
+                            <input value={newFilm.cast} onChange={(e) => setNewFilm({ ...newFilm, cast: e.target.value })} placeholder={STRINGS[lang].castPh} className="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white" />
                           )}
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <select
-                            value={newFilm.month}
-                            onChange={(e) => setNewFilm({ ...newFilm, month: Number(e.target.value) })}
-                            className="outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-1.5 py-1.5"
-                          >
-                            {monthNames.map((n, i) => (
-                              <option key={n} value={i + 1}>{monthShort(lang, i)}</option>
-                            ))}
-                          </select>
-                          <input
-                            type="number"
-                            min={1}
-                            max={31}
-                            value={newFilm.day}
-                            onChange={(e) => setNewFilm({ ...newFilm, day: e.target.value })}
-                            placeholder={STRINGS[lang].dayPh}
-                            className="w-12 outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
-                          />
-                          <input
-                            type="number"
-                            value={newFilm.year}
-                            onChange={(e) => setNewFilm({ ...newFilm, year: e.target.value ? Number(e.target.value) : year })}
-                            placeholder={STRINGS[lang].yearPh}
-                            className="w-16 outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
-                          />
-                          <VenueSearch
-                            value={newFilm.cinema}
-                            onChange={(v) => setNewFilm({ ...newFilm, cinema: v })}
-                            onPick={pickFilmCinema}
-                            options={venueSearch.cinema}
-                            city={form.city}
-                            kind="cinema"
-                            placeholder={STRINGS[lang].venueSearchCinemaPh}
-                            className="flex-1 min-w-[100px]"
-                            inputClassName="w-full outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
-                            onDeleteLibrary={deleteVenueSearchLibrary}
-                            onSaveOnline={saveOnlineVenueToLibrary}
-                          />
-                          <input
-                            value={newFilm.hall}
-                            onChange={(e) => setNewFilm({ ...newFilm, hall: e.target.value })}
-                            placeholder={STRINGS[lang].hallPh}
-                            className="flex-1 min-w-[80px] outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
-                          />
-                          <input
-                            value={newFilm.price}
-                            onChange={(e) => setNewFilm({ ...newFilm, price: e.target.value })}
-                            placeholder={STRINGS[lang].priceOptionalPh}
-                            className="w-20 outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
-                          />
-                          <button onClick={addFilmOccurrence} className="text-xs font-bold text-ink bg-white/70 rounded-full shadow-soft font-mono uppercase px-2 py-1.5 shrink-0">{STRINGS[lang].addFilmBtn}</button>
                         </div>
                       </div>
                       )}
