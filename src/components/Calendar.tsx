@@ -28,6 +28,8 @@ import {
   roughTimeMonth,
   isOccurrenceHeld,
   shortOriginalDate,
+  rescheduledOriginalDate,
+  specialOccurrenceStar,
   loadEvents,
   priceWithYen,
   appendHistory,
@@ -285,6 +287,12 @@ type FormState = {
   status: "" | "cancelled" | "rescheduled";
   /** 改期前的原定日期（文字，如 "2026年3月15日"）。 */
   rescheduledFrom: string;
+  /** 改期原日期（ISO "2026-03-15"，v16 结构化；旧活动打开
+   *  时从 rescheduledFrom 文字解析带入）。 */
+  rescheduledFromDate: string;
+  /** 改到的新日期（ISO，仅表单用）：改它就把全部已定日期
+   *  场次整体平移到新日期，保存后 occurrences 即新日期。 */
+  rescheduledToDate: string;
   /** 年度活动最后举办的年份；未设置 = 仍在举办。 */
   lastHeldYear: number | undefined;
   occurrences: Occurrence[];
@@ -316,6 +324,8 @@ const emptyForm = (): FormState => ({
   attendedYears: [],
   status: "",
   rescheduledFrom: "",
+  rescheduledFromDate: "",
+  rescheduledToDate: "",
   lastHeldYear: undefined,
   occurrences: [],
   recurrence: [],
@@ -721,6 +731,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   // （每年举办月份不再折叠，月份圆片直接展开显示。）
   const [showYearDate, setShowYearDate] = useState(false);
   const [showDraft, setShowDraft] = useState(false);
+  /* 几部电影数量输入框的临时文字（v16 自己写数量）：打字
+     中途（清空 / 写 12 先出 1）不立刻改行数，失焦回落到
+     实际行数。 */
+  const [filmCountText, setFilmCountText] = useState<string | null>(null);
   const [showFilmDraft, setShowFilmDraft] = useState(false);
   // 小日历点选日期：巡演 / 体育多场、电影节年份日期。
   const [showDatePicker, setShowDatePicker] = useState(false);
@@ -822,6 +836,8 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
         attendance: s.attendance,
         status: s.status,
         rescheduledFrom: s.rescheduledFrom,
+        rescheduledFromDate: s.rescheduledFromDate,
+        rescheduledToDate: s.rescheduledToDate,
         city: s.city,
         venue: s.venue,
       }));
@@ -836,6 +852,8 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
         attendance: s.attendance,
         status: s.status,
         rescheduledFrom: s.rescheduledFrom,
+        rescheduledFromDate: s.rescheduledFromDate,
+        rescheduledToDate: s.rescheduledToDate,
         cast: s.cast,
         instructor: s.instructor,
         city: s.city,
@@ -1081,9 +1099,15 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     if (!date) return [];
     // 停办的年度活动：最后一年之后的场次不进格子（以前的照样显示）。
     // 展览的展期只在开始日出现（occurrenceMatchesEvent）。
-    return events.filter((e) =>
-      e.occurrences.some((o) => isOccurrenceHeld(e, o) && occurrenceMatchesEvent(e, o, year, month + 1, date))
-    );
+    // 改期活动（v16）：原日期格也出现（标记条目，见 dayEntries），
+    // 新日期照常由 occurrences 命中。
+    return events.filter((e) => {
+      const orig = rescheduledOriginalDate(e);
+      return (
+        e.occurrences.some((o) => isOccurrenceHeld(e, o) && occurrenceMatchesEvent(e, o, year, month + 1, date)) ||
+        (orig != null && orig.year === year && orig.month === month + 1 && orig.day === date)
+      );
+    });
   };
 
   /** The occurrence that lands an event on a given day of the
@@ -1096,12 +1120,19 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
    *  一天仍只出一行。 */
   const isFilmOnceEvent = (ev: CalendarEvent) =>
     ev.category === "Film" && ev.kind === "once" && (ev.subType === "theatrical" || ev.subType === "fan");
-  type DayEntry = { ev: CalendarEvent; occ: Occurrence | undefined };
+  /* ghost = 改期原日期的标记条目（v16）：原日期格显示活动 +
+     「改期→新日期」，点开同一活动；新日期是正常条目。原日期
+     与某场新日期同日时不重复出 ghost。 */
+  type DayEntry = { ev: CalendarEvent; occ: Occurrence | undefined; ghost?: boolean };
   const dayEntries = (day: number): DayEntry[] =>
     getEvents(day).flatMap((ev) => {
       const occs = ev.occurrences.filter(
         (o) => isOccurrenceHeld(ev, o) && occurrenceMatchesEvent(ev, o, year, month + 1, day)
       );
+      const orig = rescheduledOriginalDate(ev);
+      const isGhostDay =
+        orig != null && orig.year === year && orig.month === month + 1 && orig.day === day && occs.length === 0;
+      if (isGhostDay) return [{ ev, occ: datedOccurrences(ev)[0], ghost: true }];
       return isFilmOnceEvent(ev) ? occs.map((occ) => ({ ev, occ })) : [{ ev, occ: occs[0] }];
     });
 
@@ -1120,7 +1151,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
   /** Detail line parts for the day panel: film name （影展/电影节）,
    *  展期， time, cinema/venue + hall, city, then markers —
    *  everything the old two-line pill carried, now in the panel. */
-  const dayDetailParts = (ev: CalendarEvent, day: number, occIn?: Occurrence): string[] => {
+  const dayDetailParts = (ev: CalendarEvent, day: number, occIn?: Occurrence, ghost?: boolean): string[] => {
     const occ = occIn ?? occOnDay(ev, day);
     const isExhibitionOrFestival =
       ev.category === "Film" && (ev.subType === "exhibition" || ev.subType === "festival");
@@ -1137,14 +1168,16 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       occ?.city ?? ev.city ?? "",
       ev.status === "cancelled" ? STRINGS[lang].cancelledMarker : "",
       ev.status === "rescheduled"
-        ? [
-            STRINGS[lang].rescheduledMarker,
-            ev.rescheduledFrom?.trim()
-              ? `${STRINGS[lang].originally} ${shortOriginalDate(ev.rescheduledFrom.trim(), lang)}`
-              : "",
-          ]
-            .filter(Boolean)
-            .join(" · ")
+        ? ghost
+          ? `${STRINGS[lang].rescheduledMarker}→${occ ? shortOriginalDate(occurrenceDateLabelLang(occ, lang), lang) : ""}`
+          : [
+              STRINGS[lang].rescheduledMarker,
+              ev.rescheduledFrom?.trim()
+                ? `${STRINGS[lang].originally} ${shortOriginalDate(ev.rescheduledFrom.trim(), lang)}`
+                : "",
+            ]
+              .filter(Boolean)
+              .join(" · ")
         : "",
       occ?.isPremiere ? STRINGS[lang].premiereMarker : "",
       occ?.isMeetup ? STRINGS[lang].meetupMarker : "",
@@ -1394,6 +1427,14 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       attendedYears: ev.attendedYears ? [...ev.attendedYears] : [],
       status: ev.status ?? "",
       rescheduledFrom: ev.rescheduledFrom || "",
+      rescheduledFromDate: (() => {
+        const o = rescheduledOriginalDate(ev);
+        return o ? `${o.year}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}` : "";
+      })(),
+      rescheduledToDate: (() => {
+        const first = datedOccurrences(ev)[0];
+        return first ? `${first.year}-${String(first.month).padStart(2, "0")}-${String(first.day).padStart(2, "0")}` : "";
+      })(),
       lastHeldYear: ev.lastHeldYear,
       occurrences: ev.occurrences ? ev.occurrences.map((o) => ({ ...o })) : [],
       recurrence: ev.recurrence ? [...ev.recurrence] : [],
@@ -1443,18 +1484,89 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     }));
   };
 
-  /** 状态切换：改成改期时，若原定日期空着就用当前第一个
-   *  日期自动填上（"2026年3月15日"）；从改期改走时清空
-   *  原定日期。已取消时已参加开关在标题行不显示（见上面），
+  /** 状态切换（v16 改期）：改成改期时，原日期自动带入当前
+   *  第一个日期（结构化 ISO + 文字），新日期先等于当前日期，
+   *  再在下面「改到」一行改——改新日期即把全部已定日期场次
+   *  整体平移，occurrences 始终是最新日期。从改期改走时清
+   *  空原日期。已取消时已参加开关在标题行不显示（见上面），
    *  存着的 attended 不动，取消回来还能用。 */
+  const isoOf = (o: { year?: number; month?: number; day?: number }) =>
+    o.year != null && o.month != null && o.day != null
+      ? `${o.year}-${String(o.month).padStart(2, "0")}-${String(o.day).padStart(2, "0")}`
+      : "";
   const setStatus = (s: "" | "cancelled" | "rescheduled") => {
     setForm((f) => {
       if (s === "rescheduled") {
         const first = datedOccurrences({ occurrences: f.occurrences })[0];
-        const auto = first ? occurrenceDateLabelLang(first, lang) : "";
-        return { ...f, status: s, rescheduledFrom: f.rescheduledFrom.trim() ? f.rescheduledFrom : auto };
+        return {
+          ...f,
+          status: s,
+          rescheduledFrom: f.rescheduledFrom.trim()
+            ? f.rescheduledFrom
+            : first
+              ? occurrenceDateLabelLang(first, lang)
+              : "",
+          rescheduledFromDate: f.rescheduledFromDate || (first ? isoOf(first) : ""),
+          rescheduledToDate: first ? isoOf(first) : f.rescheduledToDate,
+        };
       }
-      return { ...f, status: s, rescheduledFrom: "" };
+      return { ...f, status: s, rescheduledFrom: "", rescheduledFromDate: "", rescheduledToDate: "" };
+    });
+  };
+
+  /** 改期原日期输入（日 / 月 / 年任一格）：同步结构化 ISO
+   *  与显示文字。 */
+  const setRescheduledFromPart = (patch: { day?: number; month?: number; year?: number }) => {
+    setForm((f) => {
+      const cur = f.rescheduledFromDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const base = cur
+        ? { year: Number(cur[1]), month: Number(cur[2]), day: Number(cur[3]) }
+        : { year, month: month + 1, day: 1 };
+      const next = { ...base, ...patch };
+      if (next.year < 1000 || next.month < 1 || next.month > 12 || next.day < 1 || next.day > 31) {
+        return { ...f, rescheduledFromDate: isoOf(next) };
+      }
+      return {
+        ...f,
+        rescheduledFromDate: isoOf(next),
+        rescheduledFrom: occurrenceDateLabelLang(next, lang),
+      };
+    });
+  };
+
+  /** 改到新日期输入：把全部已定日期场次按与当前首个日期的
+   *  差整体平移（含展期结束日），occurrences 即最新日期；
+   *  原日期不动，月历原日期格留「改期」标记。 */
+  const setRescheduledToPart = (patch: { day?: number; month?: number; year?: number }) => {
+    setForm((f) => {
+      const first = datedOccurrences({ occurrences: f.occurrences })[0];
+      const cur = (f.rescheduledToDate || (first ? isoOf(first) : "")).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      const base = cur
+        ? { year: Number(cur[1]), month: Number(cur[2]), day: Number(cur[3]) }
+        : { year, month: month + 1, day: 1 };
+      const next = { ...base, ...patch };
+      const toIso = isoOf(next);
+      if (!first || next.year < 1000 || next.month < 1 || next.month > 12 || next.day < 1 || next.day > 31) {
+        return { ...f, rescheduledToDate: toIso };
+      }
+      const delta =
+        (new Date(next.year, next.month - 1, next.day).getTime() -
+          new Date(first.year!, first.month! - 1, first.day!).getTime()) /
+        86400000;
+      if (!delta) return { ...f, rescheduledToDate: toIso };
+      const shift = (o: Occurrence): Occurrence => {
+        if (o.day == null || o.month == null || o.year == null) return o;
+        const d = new Date(o.year, o.month - 1, o.day + delta);
+        const out: Occurrence = { ...o, year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+        if (o.endDay != null && o.endMonth != null) {
+          const endYear = o.endMonth < o.month ? o.year + 1 : o.year;
+          const e = new Date(endYear, o.endMonth - 1, o.endDay + delta);
+          out.endDay = e.getDate();
+          out.endMonth = e.getMonth() + 1;
+        }
+        return out;
+      };
+      return { ...f, rescheduledToDate: toIso, occurrences: f.occurrences.map(shift) };
     });
   };
 
@@ -2358,6 +2470,11 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
         form.status === "rescheduled" && form.rescheduledFrom.trim()
           ? form.rescheduledFrom.trim()
           : undefined,
+      // v16 结构化原日期：月历靠它在原日期格留改期标记。
+      rescheduledFromDate:
+        form.status === "rescheduled" && /^\d{4}-\d{2}-\d{2}$/.test(form.rescheduledFromDate)
+          ? form.rescheduledFromDate
+          : undefined,
       // 年度活动最后举办的年份；未设置 = 仍在举办。
       lastHeldYear: form.kind === "yearly" ? form.lastHeldYear : undefined,
       // Cast 是按制作来的，存在活动上（不是按场次）——
@@ -2671,7 +2788,14 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       rows.push({ label: STRINGS[lang].statusLabel, value: <span className="cancelled-status">{STRINGS[lang].statusCancelled}</span> });
     }
     if (form.status === "rescheduled") {
-      rows.push({ label: STRINGS[lang].statusLabel, value: STRINGS[lang].statusRescheduled });
+      const first = datedOccurrences({ occurrences: form.occurrences })[0];
+      const to = first ? occurrenceDateLabelLang(first, lang) : "";
+      rows.push({
+        label: STRINGS[lang].statusLabel,
+        value: [STRINGS[lang].statusRescheduled, to ? `${STRINGS[lang].rescheduledToLabel} ${to}` : ""]
+          .filter(Boolean)
+          .join(" · "),
+      });
       if (form.rescheduledFrom.trim()) {
         rows.push({ label: STRINGS[lang].rescheduledFromLabel, value: form.rescheduledFrom.trim() });
       }
@@ -2946,9 +3070,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                 ? updateOccurrence(i, { isPremiere: undefined, cast: undefined })
                 : updateOccurrence(i, { isPremiere: true, isMeetup: undefined })
             }
-            className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${o.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+            aria-pressed={!!o.isPremiere}
+            className={`special-mark-toggle shrink-0 ${o.isPremiere ? "special-mark-on" : ""}`}
           >
-            {STRINGS[lang].premiereToggle}
+            *{STRINGS[lang].premiereShort}
           </button>
           {(form.subType === "fan" || o.isMeetup) && (
             <button
@@ -2958,9 +3083,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                   ? updateOccurrence(i, { isMeetup: undefined, cast: undefined })
                   : updateOccurrence(i, { isMeetup: true, isPremiere: undefined })
               }
-              className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${o.isMeetup ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+              aria-pressed={!!o.isMeetup}
+              className={`special-mark-toggle shrink-0 ${o.isMeetup ? "special-mark-on" : ""}`}
             >
-              {STRINGS[lang].meetup}
+              *{STRINGS[lang].meetupShort}
             </button>
           )}
           {(form.subType === "theatrical" || o.isGroupViewing) && (
@@ -2971,9 +3097,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                   ? updateOccurrence(i, { isGroupViewing: undefined, organizer: undefined })
                   : updateOccurrence(i, { isGroupViewing: true })
               }
-              className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${o.isGroupViewing ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+              aria-pressed={!!o.isGroupViewing}
+              className={`special-mark-toggle shrink-0 ${o.isGroupViewing ? "special-mark-on" : ""}`}
             >
-              {STRINGS[lang].groupViewingToggle}
+              *{STRINGS[lang].groupViewingShort}
             </button>
           )}
           <span className="flex-1" />
@@ -3196,12 +3323,12 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
       </div>
       <div className="flex items-center gap-1.5 flex-wrap occ-price-premiere-row">
         <input value={draft.price} onChange={(e) => setDraft({ ...draft, price: e.target.value })} placeholder={STRINGS[lang].priceOptionalPh} className="occ-price-input outline-none text-xs bg-white/70 border border-ink/20 rounded-md px-2 py-1.5" />
-        <button type="button" onClick={() => setDraft({ ...draft, isPremiere: !draft.isPremiere, isMeetup: draft.isPremiere ? draft.isMeetup : false })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${draft.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].premiereToggle}</button>
+        <button type="button" onClick={() => setDraft({ ...draft, isPremiere: !draft.isPremiere, isMeetup: draft.isPremiere ? draft.isMeetup : false })} aria-pressed={draft.isPremiere} className={`special-mark-toggle shrink-0 ${draft.isPremiere ? "special-mark-on" : ""}`}>*{STRINGS[lang].premiereShort}</button>
         {form.subType === "fan" && (
-          <button type="button" onClick={() => setDraft({ ...draft, isMeetup: !draft.isMeetup, isPremiere: draft.isMeetup ? draft.isPremiere : false })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${draft.isMeetup ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].meetup}</button>
+          <button type="button" onClick={() => setDraft({ ...draft, isMeetup: !draft.isMeetup, isPremiere: draft.isMeetup ? draft.isPremiere : false })} aria-pressed={draft.isMeetup} className={`special-mark-toggle shrink-0 ${draft.isMeetup ? "special-mark-on" : ""}`}>*{STRINGS[lang].meetupShort}</button>
         )}
         {form.subType === "theatrical" && (
-          <button type="button" onClick={() => setDraft({ ...draft, isGroupViewing: !draft.isGroupViewing })} className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border shrink-0 ${draft.isGroupViewing ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}>{STRINGS[lang].groupViewingToggle}</button>
+          <button type="button" onClick={() => setDraft({ ...draft, isGroupViewing: !draft.isGroupViewing })} aria-pressed={draft.isGroupViewing} className={`special-mark-toggle shrink-0 ${draft.isGroupViewing ? "special-mark-on" : ""}`}>*{STRINGS[lang].groupViewingShort}</button>
         )}
         <span className="flex-1" />
         <button onClick={onAdd} className="text-xs font-bold text-ink bg-white/70 rounded-full shadow-soft font-mono uppercase px-2.5 py-1.5 shrink-0">{addLabel}</button>
@@ -3420,7 +3547,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
           )}
         </div>
         <div className="mt-0.5 space-y-[2px]">
-          {dayEvents.slice(0, 3).map(({ ev, occ }, entryIdx) => {
+          {dayEvents.slice(0, 3).map(({ ev, occ, ghost }, entryIdx) => {
             // The occurrence that lands this entry on this day: a
             // film screening shows the film's name, not the
             // festival's — with its time / cinema / hall under it.
@@ -3440,12 +3567,13 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                     closeDayDetail();
                     openEdit(ev);
                   }}
-                  title={[ev.title, occ?.time].filter(Boolean).join(" · ")}
-                  className={`h-[16px] flex items-baseline gap-1 overflow-hidden rounded-md border border-dashed px-1.5 font-mono text-[11px] leading-[14px] cursor-pointer hover:opacity-80 ${ev.status === "cancelled" ? "border-[#c5c5ca] bg-[#dedee1] text-[#616168]" : "border-ink/30 bg-white/40 text-muted"}`}
+                  title={ghost ? `${ev.title} · ${STRINGS[lang].rescheduledMarker}→${occ ? shortOriginalDate(occurrenceDateLabelLang(occ, lang), lang) : ""}` : [ev.title, occ?.time].filter(Boolean).join(" · ")}
+                  className={`h-[16px] flex items-baseline gap-1 overflow-hidden rounded-md border border-dashed px-1.5 font-mono text-[11px] leading-[14px] cursor-pointer hover:opacity-80 ${ev.status === "cancelled" || ghost ? "border-[#c5c5ca] bg-[#dedee1] text-[#616168]" : "border-ink/30 bg-white/40 text-muted"}`}
                 >
                   <span className="shrink-0">○</span>
-                  {occ?.time ? <span className={`shrink-0 text-[10px] ${ev.status === "cancelled" ? "opacity-90" : "opacity-70"}`}>{occ.time}</span> : null}
-                  <span className={`truncate ${ev.status === "cancelled" ? "line-through" : ""}`}>{ev.title}</span>
+                  {!ghost && occ?.time ? <span className={`shrink-0 text-[10px] ${ev.status === "cancelled" ? "opacity-90" : "opacity-70"}`}>{occ.time}</span> : null}
+                  <span className={`truncate ${ev.status === "cancelled" || ghost ? "line-through" : ""}`}>{ev.title}</span>
+                  {ghost && <span className="shrink-0 text-[10px]">{STRINGS[lang].rescheduledMarker}→{occ ? shortOriginalDate(occurrenceDateLabelLang(occ, lang), lang) : ""}</span>}
                 </div>
               );
             }
@@ -3507,7 +3635,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
             // detail panel; the hover title keeps it one glance
             // away. Three pills fit the fixed 92px cell.
             const pillTitle = isExhibitionOrFestival ? ev.title : occ?.film || ev.title;
-            const hoverText = [pillTitle, subParts.join(" · ") + attendanceSuffixLang(ev, lang)]
+            const ghostLabel = ghost
+              ? `${STRINGS[lang].rescheduledMarker}→${occ ? shortOriginalDate(occurrenceDateLabelLang(occ, lang), lang) : ""}`
+              : "";
+            const hoverText = [pillTitle, ghost ? ghostLabel : subParts.join(" · ") + attendanceSuffixLang(ev, lang)]
               .filter(Boolean)
               .join(" · ");
             return (
@@ -3519,11 +3650,12 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                 openEdit(ev);
               }}
               title={hoverText}
-              className={`${ev.status === "cancelled" ? "bg-[#dedee1] text-[#616168]" : catBg ? "text-ink" : kindStyles[ev.kind]} h-[16px] flex items-baseline gap-1 overflow-hidden px-1.5 rounded-md font-mono text-[11px] leading-[14px] cursor-pointer hover:opacity-80 shadow-sm`}
-              style={ev.status === "cancelled" ? { backgroundColor: "#dedee1" } : catBg ? { backgroundColor: catBg } : undefined}
+              className={`${ev.status === "cancelled" || ghost ? "bg-[#dedee1] text-[#616168]" : catBg ? "text-ink" : kindStyles[ev.kind]} h-[16px] flex items-baseline gap-1 overflow-hidden px-1.5 rounded-md font-mono text-[11px] leading-[14px] cursor-pointer hover:opacity-80 shadow-sm`}
+              style={ev.status === "cancelled" || ghost ? { backgroundColor: "#dedee1" } : catBg ? { backgroundColor: catBg } : undefined}
             >
-              {occ?.time ? <span className="shrink-0 text-[10px] opacity-70">{occ.time}</span> : null}
-              <span className={`truncate ${ev.status === "cancelled" ? "line-through" : ""}`}>{pillTitle}</span>
+              {!ghost && occ?.time ? <span className="shrink-0 text-[10px] opacity-70">{occ.time}</span> : null}
+              <span className={`truncate ${ev.status === "cancelled" || ghost ? "line-through" : ""}`}>{pillTitle}{specialOccurrenceStar(occ) && <span className="special-star">*</span>}</span>
+              {ghost && <span className="shrink-0 text-[10px]">{ghostLabel}</span>}
             </div>
             );
           })}
@@ -3706,11 +3838,11 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
               {list.length === 0 ? (
                 <p className="text-[12px] text-muted py-1">{STRINGS[lang].dayNoEvents}</p>
               ) : (
-                list.map(({ ev, occ }, entryIdx) => {
+                list.map(({ ev, occ, ghost }, entryIdx) => {
                   const isExhibitionOrFestival =
                     ev.category === "Film" && (ev.subType === "exhibition" || ev.subType === "festival");
                   const title = isExhibitionOrFestival ? ev.title : occ?.film || ev.title;
-                  const parts = dayDetailParts(ev, day, occ);
+                  const parts = dayDetailParts(ev, day, occ, ghost);
                   const catBg = categoryBg(ev.category, categoryList);
                   return (
                     <button
@@ -3732,9 +3864,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         />
                       )}
                       <span className="min-w-0">
-                        <span className={`block text-[12.5px] leading-snug text-ink break-words ${ev.status === "cancelled" ? "line-through text-[#616168]" : ""}`}>
-                          {occ?.time ? <span className="font-mono text-[11px] text-muted mr-1">{occ.time}</span> : null}
+                        <span className={`block text-[12.5px] leading-snug text-ink break-words ${ev.status === "cancelled" || ghost ? "line-through text-[#616168]" : ""}`}>
+                          {!ghost && occ?.time ? <span className="font-mono text-[11px] text-muted mr-1">{occ.time}</span> : null}
                           {title}
+                          {specialOccurrenceStar(occ) && <span className="special-star" aria-label={STRINGS[lang].specialMarkHint}>*</span>}
                         </span>
                         {parts.length > 0 && (
                           <span className="block text-[10.5px] leading-snug text-muted break-words mt-0.5">
@@ -4273,19 +4406,30 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         onSaveOnline={saveOnlineVenueToLibrary}
                       />
                     </div>
-                    {/* 几部电影：先选数量，选几部出现几行。 */}
+                    {/* 几部电影（v16 自己写数量）：写几部出现
+                        几行，上限 12；减行已填内容先确认。 */}
                     <div className="film-count-row flex items-center gap-1.5 mt-2.5">
                       <span className="occ-row-label film-count-label">{STRINGS[lang].filmCountLabel}：</span>
-                      {Array.from({ length: Math.max(5, form.occurrences.length) }, (_, k) => k + 1).map((n) => (
-                        <button
-                          key={n}
-                          type="button"
-                          onClick={() => setFilmCount(n)}
-                          className={`film-count-chip text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${Math.max(1, form.occurrences.length) === n ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
-                        >
-                          {lang === "zh" ? `${n}部` : n}
-                        </button>
-                      ))}
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={12}
+                        value={filmCountText ?? Math.max(1, form.occurrences.length)}
+                        onChange={(e) => {
+                          const text = e.target.value;
+                          setFilmCountText(text);
+                          const n = Number(text);
+                          if (Number.isInteger(n) && n >= 1 && n <= 12 && n !== Math.max(1, form.occurrences.length)) {
+                            setFilmCount(n);
+                          }
+                        }}
+                        onBlur={() => setFilmCountText(null)}
+                        aria-label={STRINGS[lang].filmCountLabel}
+                        className="film-count-input outline-none text-sm bg-white/70 border border-ink/20 rounded-md px-2 py-1.5 text-center"
+                      />
+                      <span className="text-[13px] text-muted">{STRINGS[lang].filmCountUnit}</span>
+                      <span className="ml-auto text-[11px] text-muted">{STRINGS[lang].specialMarkHint}</span>
                     </div>
                     {/* 每部一行紧凑小字：序号 + 片名 + 时刻 +
                         导演 + 影厅；规格 / 票价 / 开关在次行。 */}
@@ -4336,15 +4480,17 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                                 placeholder={STRINGS[lang].priceLabel}
                                 className="film-compact-price outline-none bg-white/70 rounded-md placeholder:text-muted focus:bg-white"
                               />
+                              {/* 特殊活动小标记（v16）：*首映 / *见面 /
+                                  *观影团 小字开关，不堆大 pill。 */}
                               {form.subType === "fan" ? (
                                 <>
-                                  <button type="button" onClick={() => o.isPremiere ? updateOccurrence(i, { isPremiere: undefined, cast: undefined }) : updateOccurrence(i, { isPremiere: true, isMeetup: undefined })} className={`film-compact-chip text-xs px-2 py-1 rounded-full border shrink-0 ${o.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70"}`}>{STRINGS[lang].premiere}</button>
-                                  <button type="button" onClick={() => o.isMeetup ? updateOccurrence(i, { isMeetup: undefined, cast: undefined }) : updateOccurrence(i, { isMeetup: true, isPremiere: undefined })} className={`film-compact-chip text-xs px-2 py-1 rounded-full border shrink-0 ${o.isMeetup ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70"}`}>{STRINGS[lang].meetup}</button>
+                                  <button type="button" aria-pressed={!!o.isPremiere} onClick={() => o.isPremiere ? updateOccurrence(i, { isPremiere: undefined, cast: undefined }) : updateOccurrence(i, { isPremiere: true, isMeetup: undefined })} className={`special-mark-toggle shrink-0 ${o.isPremiere ? "special-mark-on" : ""}`}>*{STRINGS[lang].premiereShort}</button>
+                                  <button type="button" aria-pressed={!!o.isMeetup} onClick={() => o.isMeetup ? updateOccurrence(i, { isMeetup: undefined, cast: undefined }) : updateOccurrence(i, { isMeetup: true, isPremiere: undefined })} className={`special-mark-toggle shrink-0 ${o.isMeetup ? "special-mark-on" : ""}`}>*{STRINGS[lang].meetupShort}</button>
                                 </>
                               ) : (
                                 <>
-                                  <button type="button" onClick={() => o.isPremiere ? updateOccurrence(i, { isPremiere: undefined, cast: undefined }) : updateOccurrence(i, { isPremiere: true })} className={`film-compact-chip text-xs px-2 py-1 rounded-full border shrink-0 ${o.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70"}`}>{STRINGS[lang].premiereToggle}</button>
-                                  <button type="button" onClick={() => o.isGroupViewing ? updateOccurrence(i, { isGroupViewing: undefined, organizer: undefined }) : updateOccurrence(i, { isGroupViewing: true })} className={`film-compact-chip text-xs px-2 py-1 rounded-full border shrink-0 ${o.isGroupViewing ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70"}`}>{STRINGS[lang].groupViewingToggle}</button>
+                                  <button type="button" aria-pressed={!!o.isPremiere} onClick={() => o.isPremiere ? updateOccurrence(i, { isPremiere: undefined, cast: undefined }) : updateOccurrence(i, { isPremiere: true })} className={`special-mark-toggle shrink-0 ${o.isPremiere ? "special-mark-on" : ""}`}>*{STRINGS[lang].premiereShort}</button>
+                                  <button type="button" aria-pressed={!!o.isGroupViewing} onClick={() => o.isGroupViewing ? updateOccurrence(i, { isGroupViewing: undefined, organizer: undefined }) : updateOccurrence(i, { isGroupViewing: true })} className={`special-mark-toggle shrink-0 ${o.isGroupViewing ? "special-mark-on" : ""}`}>*{STRINGS[lang].groupViewingShort}</button>
                                 </>
                               )}
                             </div>
@@ -4916,54 +5062,100 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                       {errEl}
                       </div>
                     )}
-                    {/* 参与方式 + 状态：时间地点组（何时何地、我怎么参与）。 */}
-                      {/* 普通事件没有参与方式：上映日 / 回归日不是
-                          去参加的活动，不用选参加还是只关注。 */}
+                    {/* 参与方式 + 状态（v16 美化）：一行小 chips，
+                        13px 细边框，选中墨色小 pill + 圆点，不再
+                        吃手机等宽大网格。普通事件没有参与方式。 */}
                       {form.kind !== "note" && (
-                      <div className="py-1.5">
-                        <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted">{STRINGS[lang].attendanceLabel}</span>
-                        <div className="flex flex-wrap gap-1.5 mt-2">
+                      <div className="choice-group">
+                        <span className="choice-group-label">{STRINGS[lang].attendanceLabel}</span>
+                        <div className="choice-row">
                           {ATTENDANCE_OPTIONS.map((o) => (
                             <button
                               key={o.id}
                               type="button"
+                              aria-pressed={form.attendance === o.id}
                               onClick={() => setForm({ ...form, attendance: o.id })}
-                              className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.attendance === o.id ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                              className={`choice-chip ${form.attendance === o.id ? "choice-chip-on" : ""}`}
                             >
+                              <span className="choice-dot" aria-hidden />
                               {lang === "zh" ? o.label : o.en}
                             </button>
                           ))}
                         </div>
                       </div>
                       )}
-                {/* 状态：正常 / 已取消 / 改期。改期时露出原定
-                    日期那一行（自动填当前第一个日期，可以改）。
-                    普通事件也有状态（上映日也可以取消 / 改期）。 */}
-                <div className="py-1.5">
-                  <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted">{STRINGS[lang].statusLabel}</span>
-                  <div className="flex flex-wrap gap-1.5 mt-2">
+                {/* 状态：正常 / 已取消 / 改期，同小 chips 语言。
+                    改期时露出原日期（自动带入当前日期）+ 改到
+                    新日期两行；改新日期即整体平移场次。 */}
+                <div className="choice-group">
+                  <span className="choice-group-label">{STRINGS[lang].statusLabel}</span>
+                  <div className="choice-row">
                     {STATUS_OPTIONS.map((o) => (
                       <button
                         key={o.id || "normal"}
                         type="button"
+                        aria-pressed={form.status === o.id}
                         onClick={() => setStatus(o.id)}
-                        className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.status === o.id ? (o.id === "cancelled" ? "bg-[#6a6a71] text-white border-[#6a6a71]" : "bg-ink text-white border-ink") : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                        className={`choice-chip ${form.status === o.id ? (o.id === "cancelled" ? "choice-chip-cancelled" : "choice-chip-on") : ""}`}
                       >
+                        <span className="choice-dot" aria-hidden />
                         {lang === "zh" ? o.label : o.en}
                       </button>
                     ))}
                   </div>
-                  {form.status === "rescheduled" && (
-                    <div className="flex items-center gap-1.5 mt-2">
-                      <span className="font-mono text-[11px] uppercase tracking-[0.15em] text-muted w-20 flex-shrink-0">{STRINGS[lang].rescheduledFromLabel}</span>
-                      <input
-                        value={form.rescheduledFrom}
-                        onChange={(e) => setForm({ ...form, rescheduledFrom: e.target.value })}
-                        placeholder={STRINGS[lang].rescheduledFromPh}
-                        className="flex-1 min-w-0 outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
-                      />
-                    </div>
-                  )}
+                  {form.status === "rescheduled" && (() => {
+                    const parseIso = (iso: string) => {
+                      const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                      return m ? { year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) } : null;
+                    };
+                    const from = parseIso(form.rescheduledFromDate);
+                    const first = datedOccurrences({ occurrences: form.occurrences })[0];
+                    const to = parseIso(form.rescheduledToDate) ??
+                      (first ? { year: first.year!, month: first.month!, day: first.day! } : null);
+                    const dateInputs = (
+                      val: { year: number; month: number; day: number } | null,
+                      apply: (patch: { day?: number; month?: number; year?: number }) => void
+                    ) => (
+                      <>
+                        <input
+                          type="number" min={1} max={31}
+                          value={val?.day ?? ""}
+                          onChange={(e) => e.target.value && apply({ day: Number(e.target.value) })}
+                          placeholder={STRINGS[lang].dayPh}
+                          className="reschedule-day outline-none text-sm bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
+                        />
+                        <select
+                          value={val?.month ?? month + 1}
+                          onChange={(e) => apply({ month: Number(e.target.value) })}
+                          className="outline-none text-sm bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
+                        >
+                          {monthNames.map((n, i) => (
+                            <option key={n} value={i + 1}>{monthShort(lang, i)}</option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          value={val?.year ?? ""}
+                          onChange={(e) => e.target.value && apply({ year: Number(e.target.value) })}
+                          placeholder={STRINGS[lang].yearPh}
+                          className="reschedule-year outline-none text-sm bg-white/70 border border-ink/20 rounded-md px-2 py-1.5"
+                        />
+                      </>
+                    );
+                    return (
+                      <div className="reschedule-box">
+                        <div className="reschedule-row">
+                          <span className="occ-row-label">{STRINGS[lang].rescheduledFromLabel}：</span>
+                          {dateInputs(from, setRescheduledFromPart)}
+                        </div>
+                        <div className="reschedule-row">
+                          <span className="occ-row-label">{STRINGS[lang].rescheduledToLabel}：</span>
+                          {dateInputs(to, setRescheduledToPart)}
+                        </div>
+                        <p className="reschedule-hint">{STRINGS[lang].rescheduledHint}</p>
+                      </div>
+                    );
+                  })()}
                 </div>
                     {sectionButtons("time")}
                   </div>
@@ -5076,9 +5268,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               ? updateOccurrence(0, { isPremiere: undefined, cast: undefined })
                               : updateOccurrence(0, { isPremiere: true })
                           }
-                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                          aria-pressed={!!form.occurrences[0]?.isPremiere}
+                          className={`special-mark-toggle ${form.occurrences[0]?.isPremiere ? "special-mark-on" : ""}`}
                         >
-                          {STRINGS[lang].premiereToggle}
+                          *{STRINGS[lang].premiereShort}
                         </button>
                         <button
                           type="button"
@@ -5087,9 +5280,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               ? updateOccurrence(0, { isGroupViewing: undefined, organizer: undefined })
                               : updateOccurrence(0, { isGroupViewing: true })
                           }
-                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isGroupViewing ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                          aria-pressed={!!form.occurrences[0]?.isGroupViewing}
+                          className={`special-mark-toggle ${form.occurrences[0]?.isGroupViewing ? "special-mark-on" : ""}`}
                         >
-                          {STRINGS[lang].groupViewingToggle}
+                          *{STRINGS[lang].groupViewingShort}
                         </button>
                         {form.occurrences[0]?.isPremiere && (
                           <input
@@ -5122,9 +5316,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               ? updateOccurrence(0, { isPremiere: undefined, cast: undefined })
                               : updateOccurrence(0, { isPremiere: true, isMeetup: undefined })
                           }
-                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isPremiere ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                          aria-pressed={!!form.occurrences[0]?.isPremiere}
+                          className={`special-mark-toggle ${form.occurrences[0]?.isPremiere ? "special-mark-on" : ""}`}
                         >
-                          {STRINGS[lang].premiere}
+                          *{STRINGS[lang].premiereShort}
                         </button>
                         <button
                           type="button"
@@ -5133,9 +5328,10 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                               ? updateOccurrence(0, { isMeetup: undefined, cast: undefined })
                               : updateOccurrence(0, { isMeetup: true, isPremiere: undefined })
                           }
-                          className={`text-xs px-2.5 py-1.5 min-h-[32px] rounded-full border ${form.occurrences[0]?.isMeetup ? "bg-ink text-white border-ink" : "bg-white/70 text-ink border-white/70 hover:bg-white"}`}
+                          aria-pressed={!!form.occurrences[0]?.isMeetup}
+                          className={`special-mark-toggle ${form.occurrences[0]?.isMeetup ? "special-mark-on" : ""}`}
                         >
-                          {STRINGS[lang].meetup}
+                          *{STRINGS[lang].meetupShort}
                         </button>
                         {(form.occurrences[0]?.isPremiere || form.occurrences[0]?.isMeetup) && (
                           <input

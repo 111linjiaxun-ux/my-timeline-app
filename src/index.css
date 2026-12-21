@@ -1473,3 +1473,48 @@
   .tag-form .film-count-row { display: flex !important; flex-wrap: nowrap !important; }
   .tag-form .film-count-row > button { width: auto !important; flex: 0 0 auto; }
 }
+
+/* ── v16：数量自己写 / *特殊标记 / 参与·状态小 chips / 改期 ── */
+.film-count-input { width: 56px; min-height: 34px; font-size: 14px; }
+.special-mark-toggle {
+  font-size: 12px; line-height: 1; padding: 6px 8px; min-height: 28px;
+  border-radius: 999px; border: 1px solid rgba(38,42,51,.16);
+  background: rgba(255,255,255,.55); color: #8a8f98; white-space: nowrap;
+}
+.special-mark-toggle.special-mark-on {
+  background: #262a33; border-color: #262a33; color: #fff;
+}
+.special-star { color: #b3402f; font-weight: 600; margin-left: 1px; }
+.choice-group { padding: 10px 0 2px; }
+.choice-group-label {
+  display: block; font-family: ui-monospace, monospace; font-size: 11px;
+  letter-spacing: .15em; text-transform: uppercase; color: #8a8f98; margin-bottom: 8px;
+}
+.choice-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.choice-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 13px; line-height: 1; padding: 7px 11px; min-height: 30px;
+  border-radius: 999px; border: 1px solid rgba(38,42,51,.16);
+  background: rgba(255,255,255,.55); color: #3c414b; white-space: nowrap;
+}
+.choice-chip .choice-dot {
+  width: 5px; height: 5px; border-radius: 999px;
+  border: 1px solid rgba(38,42,51,.35); background: transparent; flex: 0 0 auto;
+}
+.choice-chip-on { background: #262a33; border-color: #262a33; color: #fff; }
+.choice-chip-on .choice-dot { background: #fff; border-color: #fff; }
+.choice-chip-cancelled { background: #6a6a71; border-color: #6a6a71; color: #fff; }
+.choice-chip-cancelled .choice-dot { background: #fff; border-color: #fff; }
+.reschedule-box { margin-top: 10px; display: grid; gap: 6px; }
+.reschedule-row { display: flex; align-items: center; gap: 6px; }
+.reschedule-row .occ-row-label { flex: 0 0 auto; }
+.reschedule-day { width: 52px; }
+.reschedule-year { width: 84px; }
+.reschedule-hint { font-size: 11px; color: #8a8f98; line-height: 1.5; }
+@media (max-width: 767px) {
+  .tag-form .choice-row { display: flex !important; flex-wrap: wrap !important; }
+  .tag-form .choice-chip { width: auto !important; min-height: 30px !important; font-size: 13px !important; padding: 7px 11px !important; }
+  .tag-form .film-count-row { flex-wrap: wrap !important; }
+  .tag-form .film-compact-sub > button.special-mark-toggle { min-height: 28px; padding: 6px 8px; font-size: 12px; }
+  .tag-form .occ-price-premiere-row > button.special-mark-toggle { width: auto !important; min-height: 28px !important; }
+}

@@ -12,6 +12,10 @@ import {
   isOccurrenceHeld,
   isPending,
   occurrenceMatchesEvent,
+  rescheduledOriginalDate,
+  shortOriginalDate,
+  occurrenceDateLabelLang,
+  specialOccurrenceStar,
 } from "../types/event";
 import {
   type CategoryItem,
@@ -189,21 +193,33 @@ export default function MobileApp() {
   }, [viewYear, viewMonth]);
 
   const eventsOnDay = (day: number) =>
-    events.filter((e) =>
-      (e.occurrences ?? []).some(
-        (o) => isOccurrenceHeld(e, o) && occurrenceMatchesEvent(e, o, viewYear, viewMonth, day)
-      )
-    );
+    events.filter((e) => {
+      const orig = rescheduledOriginalDate(e);
+      return (
+        (e.occurrences ?? []).some(
+          (o) => isOccurrenceHeld(e, o) && occurrenceMatchesEvent(e, o, viewYear, viewMonth, day)
+        ) ||
+        (orig != null && orig.year === viewYear && orig.month === viewMonth && orig.day === day)
+      );
+    });
 
   /* 院线 / 影迷连看：同一天每部各占一行（第一部用活动
      标题，额外部用各自片名）；其他活动一天一行。 */
   const isFilmOnceEvent = (ev: CalendarEvent) =>
     ev.category === "Film" && ev.kind === "once" && (ev.subType === "theatrical" || ev.subType === "fan");
-  const dayEntries = (day: number): { ev: CalendarEvent; occ: Occurrence | undefined }[] =>
+  /* ghost = 改期原日期标记条目（v16）：原日期格灰色删线 +
+     「改期→新日期」，点开同一活动；新日期正常条目。 */
+  const dayEntries = (
+    day: number
+  ): { ev: CalendarEvent; occ: Occurrence | undefined; ghost?: boolean }[] =>
     eventsOnDay(day).flatMap((ev) => {
       const occs = (ev.occurrences ?? []).filter(
         (o) => isOccurrenceHeld(ev, o) && occurrenceMatchesEvent(ev, o, viewYear, viewMonth, day)
       );
+      const orig = rescheduledOriginalDate(ev);
+      const isGhostDay =
+        orig != null && orig.year === viewYear && orig.month === viewMonth && orig.day === day && occs.length === 0;
+      if (isGhostDay) return [{ ev, occ: datedOccurrences(ev)[0], ghost: true }];
       return isFilmOnceEvent(ev) ? occs.map((occ) => ({ ev, occ })) : [{ ev, occ: occs[0] }];
     });
   const sortedDayEntries = (day: number) =>
@@ -285,10 +301,21 @@ export default function MobileApp() {
       .filter(Boolean)
       .join(" · ");
 
-  const markersOf = (ev: CalendarEvent) =>
+  /* 副行标记：* 号在标题旁，具体是哪种（首映礼 / 见面会 /
+     观影团）在这里写明；改期 ghost 写「改期→新日期」。 */
+  const markersOf = (ev: CalendarEvent, occ?: Occurrence, ghost?: boolean) =>
     [
       ev.status === "cancelled" ? (lang === "zh" ? "已取消" : "Cancelled") : "",
-      ev.status === "rescheduled" ? (lang === "zh" ? "改期" : "Rescheduled") : "",
+      ghost
+        ? `${lang === "zh" ? "改期" : "Rescheduled"}→${occ ? shortOriginalDate(occurrenceDateLabelLang(occ, lang), lang) : ""}`
+        : ev.status === "rescheduled"
+          ? `${lang === "zh" ? "改期" : "Rescheduled"}${ev.rescheduledFrom?.trim() ? ` · ${lang === "zh" ? "原定" : "Originally"} ${shortOriginalDate(ev.rescheduledFrom.trim(), lang)}` : ""}`
+          : "",
+      occ?.isPremiere ? (lang === "zh" ? "*首映礼" : "*Premiere") : "",
+      occ?.isMeetup ? (lang === "zh" ? "*见面会" : "*Meet-up") : "",
+      occ?.isGroupViewing
+        ? `*${lang === "zh" ? "观影团" : "Group viewing"}${occ.organizer?.trim() ? ` · ${occ.organizer.trim()}` : ""}`
+        : "",
       ev.kind === "yearly" ? (lang === "zh" ? "每年" : "Annual") : "",
       attendanceSuffixLang(ev, lang).replace(/^[·\s]+/, ""),
     ].filter(Boolean);
@@ -339,7 +366,8 @@ export default function MobileApp() {
     ev: CalendarEvent,
     occ: Occurrence | undefined,
     dateLabel: string,
-    grayAttended = false
+    grayAttended = false,
+    ghost = false
   ) => {
     /* 全部活动页：已参加的行变灰（不加删线，与已取消区分），仍可点开编辑 */
     const attendedGray =
@@ -363,7 +391,7 @@ export default function MobileApp() {
       <span className="min-w-0 flex-1">
         <span
           className={`block truncate text-[15px] leading-snug ${
-            ev.status === "cancelled"
+            ev.status === "cancelled" || ghost
               ? "text-[#616168] line-through"
               : attendedGray
                 ? "text-[#9a9aa0]"
@@ -371,6 +399,7 @@ export default function MobileApp() {
           }`}
         >
           {ev.quick ? `○ ${ev.title}` : isFilmOnceEvent(ev) && occ?.film ? occ.film : ev.title}
+          {specialOccurrenceStar(occ) && <span className="special-star">*</span>}
         </span>
         <span
           className={`mt-0.5 line-clamp-2 font-mono text-[11px] leading-[15px] ${
@@ -397,7 +426,7 @@ export default function MobileApp() {
                 ? `¥${occ.price.trim()}`
                 : occ.price
               : "",
-            ...markersOf(ev),
+            ...markersOf(ev, occ, ghost),
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -512,6 +541,7 @@ export default function MobileApp() {
                   viewMonth === today.getMonth() + 1 &&
                   viewYear === today.getFullYear();
                 const first = dayEvents[0];
+                const firstGhost = dayEntriesCell[0]?.ghost === true;
                 return (
                   <button
                     key={i}
@@ -542,9 +572,9 @@ export default function MobileApp() {
                             sheetDay === cell.day ? "ring-2 ring-[#b3402f] ring-inset" : ""
                           }`}
                           style={
-                            first.kind === "note"
+                            first.kind === "note" && !firstGhost
                               ? undefined
-                              : { backgroundColor: pillBg(first) }
+                              : { backgroundColor: firstGhost ? "#dedee1" : pillBg(first) }
                           }
                         >
                           <span className="flex items-baseline justify-between gap-1">
@@ -569,18 +599,19 @@ export default function MobileApp() {
                           <span className="min-w-0">
                             <span
                               className={`line-clamp-2 text-[11px] font-medium leading-[14px] text-ink ${
-                                first.status === "cancelled"
+                                first.status === "cancelled" || firstGhost
                                   ? "text-[#616168] line-through"
                                   : ""
                               }`}
                             >
                               {isFilmOnceEvent(first) && dayEntriesCell[0]?.occ?.film ? dayEntriesCell[0].occ.film : first.title}
+                              {specialOccurrenceStar(dayEntriesCell[0]?.occ) && <span className="special-star">*</span>}
                             </span>
                             {(() => {
                               const occ = dayEntriesCell[0]?.occ;
-                              const meta = [occ?.time, placeOf(first, occ)]
-                                .filter(Boolean)
-                                .join(" · ");
+                              const meta = firstGhost
+                                ? `${lang === "zh" ? "改期" : "Rescheduled"}→${occ ? shortOriginalDate(occurrenceDateLabelLang(occ, lang), lang) : ""}`
+                                : [occ?.time, placeOf(first, occ)].filter(Boolean).join(" · ");
                               const undecided = first.attendance === "undecided";
                               if (!meta && !undecided) return null;
                               return (
@@ -1078,7 +1109,7 @@ export default function MobileApp() {
                   {lang === "zh" ? "这一天暂无活动" : "Nothing on this day"}
                 </p>
               ) : (
-                sortedDayEntries(sheetDay).map(({ ev, occ }) => eventRow(ev, occ, ""))
+                sortedDayEntries(sheetDay).map(({ ev, occ, ghost }) => eventRow(ev, occ, "", false, ghost))
               )}
             </div>
           </div>

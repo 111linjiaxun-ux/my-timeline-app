@@ -406,6 +406,11 @@ export interface CalendarEvent {
   /** 改期前的原定日期（文字，如 "2026年3月15日"），只在
    *  status === "rescheduled" 时有意义，显示为"原定 X"。 */
   rescheduledFrom?: string;
+  /** 改期前的原定日期（结构化 ISO，如 "2026-03-15"，v16）。
+   *  月历靠它在原日期格放一个「改期」标记条目；旧数据没有
+   *  这一项时从 rescheduledFrom 文字解析（见
+   *  rescheduledOriginalDate）。 */
+  rescheduledFromDate?: string;
   /** 年度活动最后举办的年份：这一年及以前的记录都留着，
    *  之后不再举办（不出现在之后的月历 / 全年列表 / 打卡
    *  里）。只对 kind === "yearly" 有意义；未设置 = 仍在举办。 */
@@ -1227,6 +1232,12 @@ export function nearestOccurrenceLabelLang(
  *  "March 15, 2026" → "Mar 15" (en). Unparseable text
  *  passes through (the pill truncates it anyway). */
 export function shortOriginalDate(text: string, lang: "zh" | "en"): string {
+  const iso = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (iso) {
+    return lang === "zh"
+      ? `${Number(iso[2])}月${Number(iso[3])}日`
+      : `${MONTH_NAMES_SHORT[Number(iso[2]) - 1]} ${Number(iso[3])}`;
+  }
   const zh = text.match(/(\d{1,2})月(\d{1,2})日/);
   if (zh) {
     return lang === "zh"
@@ -1637,6 +1648,33 @@ export function parseDateTextToIso(text: string | undefined): string | undefined
     if (m >= 0) return `${en[3]}-${pad(m + 1)}-${pad(Number(en[2]))}`;
   }
   return t;
+}
+
+/** 改期活动的原日期（结构化）：优先读 rescheduledFromDate
+ *  （ISO，v16 起存），旧数据从 rescheduledFrom 文字解析。
+ *  解析不出 / 不是改期状态 → undefined，月历就不放原日期
+ *  标记条目（旧的自由文字原定日期照常只作文字显示）。 */
+export function rescheduledOriginalDate(
+  ev: Pick<CalendarEvent, "status" | "rescheduledFrom" | "rescheduledFromDate">
+): { year: number; month: number; day: number } | undefined {
+  if (ev.status !== "rescheduled") return undefined;
+  const iso = ev.rescheduledFromDate?.trim() || parseDateTextToIso(ev.rescheduledFrom);
+  const m = iso?.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  if (!m) return undefined;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return undefined;
+  return { year, month, day };
+}
+
+/** 特殊场次标记（v16 用户设计）：首映礼 / 见面会 / 观影团
+ *  在月历格、列表标题旁只打一个 * 号，不堆文字；具体是哪
+ *  种写在详情 / 列表副行里。 */
+export function specialOccurrenceStar(
+  occ: Pick<Occurrence, "isPremiere" | "isMeetup" | "isGroupViewing"> | undefined
+): string {
+  return occ && (occ.isPremiere || occ.isMeetup || occ.isGroupViewing) ? "*" : "";
 }
 
 /** Seed a baseline history for an event saved before the

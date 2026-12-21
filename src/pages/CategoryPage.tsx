@@ -288,10 +288,10 @@ export default function CategoryPage() {
                 ev.status === "rescheduled" && ev.rescheduledFrom?.trim()
                   ? `${STRINGS[lang].originally} ${ev.rescheduledFrom.trim()}`
                   : "",
-                isPremiere ? STRINGS[lang].premiereMarker : "",
-                isMeetup ? STRINGS[lang].meetupMarker : "",
+                isPremiere ? `*${STRINGS[lang].premiere}` : "",
+                isMeetup ? `*${STRINGS[lang].meetup}` : "",
                 isGroupViewing
-                  ? `${STRINGS[lang].groupViewingMarker}${groupViewingOrganizer ? ` · ${groupViewingOrganizer}` : ""}`
+                  ? `*${STRINGS[lang].groupViewingMarker}${groupViewingOrganizer ? ` · ${groupViewingOrganizer}` : ""}`
                   : "",
               ].filter(Boolean);
               // 票价：电影节取第一部电影的价，其他取最早有价
@@ -321,6 +321,7 @@ export default function CategoryPage() {
                       <span className="font-mono text-[11px] tracking-wider text-muted mr-2 align-middle">{firstOcc.time}</span>
                     )}
                     <span className={ev.status === "cancelled" ? "line-through" : ""}>{ev.title}</span>
+                    {(isPremiere || isMeetup || isGroupViewing) && <span className="special-star">*</span>}
                     {attendanceSuffixLang(ev, lang)}
                   </p>
                   {/* Small mono label, so mixed notes stay
@@ -347,7 +348,7 @@ export default function CategoryPage() {
                       单部只列第一部；旧数据 film 为空不显示。 */}
                   {resolvedCat === "Film" && ev.kind === "once" && (ev.subType === "theatrical" || ev.subType === "fan") && heldEv.occurrences.some((o) => o.film?.trim()) && (
                     <p className="font-mono text-xs text-muted mt-1 truncate">
-                      {heldEv.occurrences.length > 1 ? `${STRINGS[lang].doubleFeature} · ` : ""}{heldEv.occurrences.map((o) => o.film?.trim()).filter(Boolean).join(lang === "zh" ? "、" : ", ")}
+                      {heldEv.occurrences.length > 1 ? `${STRINGS[lang].doubleFeature} · ` : ""}{heldEv.occurrences.filter((o) => o.film?.trim()).map((o) => `${o.film!.trim()}${o.isPremiere || o.isMeetup || o.isGroupViewing ? "*" : ""}`).join(lang === "zh" ? "、" : ", ")}
                     </p>
                   )}
                   <p className="font-mono text-[11px] uppercase tracking-wider text-muted mt-1.5">
