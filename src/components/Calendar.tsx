@@ -122,7 +122,7 @@ import {
  * choice of kind: Film's four sub-types fix it (theatrical /
  * fan = once, exhibition = multi, festival = yearly); Live
  * 院线 / 影迷虽是 once，也可以连看：occurrences 可有多行，
- * 第一行是标题那部（film 留空 = 标题），其余行各自带片名。
+ * 第一行 film 可填可空（空 = 用标题），其余行各自带片名。
  * (Live IS 演唱会 — no sub-type) and Performance's twelve
  * sub-types keep the 巡演 (multi) / 单次 (once) choice;
  * Workshop's nine domain sub-types keep the 系列 (multi) /
@@ -1092,7 +1092,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
     ev.occurrences.find((o) => isOccurrenceHeld(ev, o) && occurrenceMatchesEvent(ev, o, year, month + 1, day));
 
   /** 院线 / 影迷（kind once）连看：同一天每部各占一行
-   *  （第一部用活动标题，额外部用各自片名）；其他活动
+   *  （每部用各自片名，第一部没填则用活动标题）；其他活动
    *  一天仍只出一行。 */
   const isFilmOnceEvent = (ev: CalendarEvent) =>
     ev.category === "Film" && ev.kind === "once" && (ev.subType === "theatrical" || ev.subType === "fan");
@@ -4240,10 +4240,27 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         <span className="text-[11px] text-muted">{STRINGS[lang].endDateHint}</span>
                       </div>
                     )}
-                    {/* 院线电影：标题就是电影名，这里只要时间、
-                        城市、电影院、电影厅 — 没有电影名那一栏，
-                        也不用再去“具体信息”里填城市。影迷活动
-                        也是一行：地点不一定是电影院，影厅可选。 */}
+                    {/* 第一部片名（院线 / 影迷）：标题可能是活动名
+                        （如「苏州资料馆跨年」）不是片名，所以第一部
+                        也能单独填片名，绑 occurrences[0].film；不填
+                        就用标题（旧数据 film 为空照常显示标题）。
+                        显示处一律 occ.film 优先、标题保留。 */}
+                    {form.category === "Film" && (form.subType === "theatrical" || form.subType === "fan") && (
+                      <div className="flex items-center gap-1.5 mt-2 occ-film-row">
+                        <span className="occ-row-label">{STRINGS[lang].filmRowLabel}：</span>
+                        <FilmSearch
+                          value={form.occurrences[0]?.film ?? ""}
+                          onChange={(v) => updateOccurrence(0, { film: v || undefined })}
+                          onPick={(result) => pickSavedFilm(0, result)}
+                          placeholder={STRINGS[lang].firstFilmPh}
+                          className="flex-1 min-w-0"
+                          inputClassName="w-full outline-none text-sm bg-white/70 rounded-md px-3 py-2 placeholder:text-muted focus:bg-white"
+                        />
+                      </div>
+                    )}
+                    {/* 院线 / 影迷地点行：城市、电影院、电影厅、
+                        规格 — 不用再去“具体信息”里填城市。影迷
+                        活动地点不一定是电影院，影厅可选。 */}
                     {form.category === "Film" && (
                       <div className="flex items-center gap-1.5 mt-2 flex-wrap occ-place-row">
                         <span className="occ-row-label">{STRINGS[lang].placeLabel}：</span>
@@ -4280,7 +4297,7 @@ export default function Calendar({ newEventRef, formApiRef }: { newEventRef?: Mu
                         />
                       </div>
                     )}
-                    {/* 院线 / 影迷连看：第一部就是上面标题那部，
+                    {/* 院线 / 影迷连看：第一部在上面（片名行可填），
                         这里加第二部、第三部…——每部一行，点开
                         可改（片名+时刻/导演/时间/地点/票价），
                         × 删除。新增部自动继承上一部的日期/城市/

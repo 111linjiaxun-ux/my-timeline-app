@@ -342,10 +342,12 @@ export default function CategoryPage() {
                       {STRINGS[lang].directorLabel} · {directorLine}
                     </p>
                   )}
-                  {/* 院线 / 影迷连看：标题是第一部，其余部片名列一行。 */}
-                  {resolvedCat === "Film" && ev.kind === "once" && (ev.subType === "theatrical" || ev.subType === "fan") && heldEv.occurrences.length > 1 && (
+                  {/* 院线 / 影迷片名行：标题是活动名时第一部片名
+                      也列进来（occ.film 优先）；连看列全部片名，
+                      单部只列第一部；旧数据 film 为空不显示。 */}
+                  {resolvedCat === "Film" && ev.kind === "once" && (ev.subType === "theatrical" || ev.subType === "fan") && heldEv.occurrences.some((o) => o.film?.trim()) && (
                     <p className="font-mono text-xs text-muted mt-1 truncate">
-                      {STRINGS[lang].doubleFeature} · {heldEv.occurrences.slice(1).map((o) => o.film?.trim()).filter(Boolean).join(lang === "zh" ? "、" : ", ")}
+                      {heldEv.occurrences.length > 1 ? `${STRINGS[lang].doubleFeature} · ` : ""}{heldEv.occurrences.map((o) => o.film?.trim()).filter(Boolean).join(lang === "zh" ? "、" : ", ")}
                     </p>
                   )}
                   <p className="font-mono text-[11px] uppercase tracking-wider text-muted mt-1.5">

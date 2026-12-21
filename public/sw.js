@@ -1,6 +1,6 @@
 /* 我的时间线 service worker: cache the app shell so it opens offline.
    User data lives in localStorage and is never touched here. */
-const CACHE = "my-timeline-v1";
+const CACHE = "my-timeline-v2";
 const SHELL = [
   "./",
   "./index.html",
